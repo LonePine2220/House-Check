@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="House Check">
+<meta name="theme-color" content="#16201c">
+<title>House Check</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a field inspection card — plain, fast, trustworthy, readable standing in a driveway
+   IDEA: a surveyor's field book page: one property, checked line by line
+   PICTURE: the big internet verdict tag, coloured like flagging tape
+   COLOUR and TYPE: paper white + field-book ink, flagging-tape orange accent, flood blue; Barlow Condensed + Inter
+   LAYOUT: one column, search on top, verdict, then cards; saved list below */
+:root{color-scheme:light dark;--bg:light-dark(#f6f5f1,#121614);--card:light-dark(#fff,#1b211e);--ink:light-dark(#16201c,#e8ebe6);--mute:light-dark(#5d6762,#9aa59f);--line:light-dark(#e2e0d8,#2c3430);--tape:#ff6a13;--good:light-dark(#137a3e,#4fc57f);--ok:light-dark(#a36400,#f0b040);--bad:light-dark(#b3261e,#ff7b70);--water:light-dark(#1b5fa8,#6aa8ee)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed",Inter,sans-serif;font-weight:700;line-height:1.05;margin:0}
+a{color:var(--water)}
+button,input,textarea{font:inherit;font-size:16px}
+.wrap{max-width:760px;margin:0 auto;padding:0 max(4vw,14px) 60px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:#16201c;color:#f3f1ea;padding:22px max(4vw,14px) 26px;border-bottom:6px solid var(--tape)}
+header .in{max-width:760px;margin:0 auto}
+header h1{font-size:40px;letter-spacing:.01em}
+header p{margin:4px 0 16px;color:#b9c2bc;font-size:15px}
+.search{display:flex;gap:8px;flex-wrap:wrap}
+.search input{flex:1 1 240px;min-height:48px;padding:10px 14px;border-radius:10px;border:2px solid transparent;background:#fff;color:#16201c}
+.search input:focus{outline:none;border-color:var(--tape)}
+.btn{min-height:48px;padding:0 18px;border-radius:10px;border:0;background:var(--tape);color:#1a0d02;font-weight:600;cursor:pointer}
+.btn.ghost{background:transparent;color:inherit;border:1.5px solid currentColor}
+.btn:focus-visible,.chip:focus-visible{outline:3px solid var(--water);outline-offset:2px}
+.matches{margin-top:10px;display:grid;gap:6px}
+.matches button{text-align:left;min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid #3a4540;background:#1f2a25;color:#f3f1ea;cursor:pointer}
+.status{margin:14px 0 0;color:var(--mute);font-size:14px}
+</style>
+<header><div class="in">
+  <h1>House Check</h1>
+  <p>Type an address to see internet, flood zone, land and what's nearby.</p>
+  <form class="search" id="f">
+    <input id="q" type="search" placeholder="123 Main St, Shelby NC" autocomplete="street-address" aria-label="Address">
+    <button class="btn" type="submit">Check</button>
+    <button class="btn ghost" type="button" id="here">Use my location</button>
+  </form>
+  <div class="matches" id="matches"></div>
+</div></header>
+
+<style>
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-top:14px}
+.card h2{font-size:24px;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+.addr{margin-top:18px}
+.addr h2{font-size:30px;text-wrap:balance}
+.addr .sub{color:var(--mute);font-size:14px;margin-top:4px}
+.verdict{border-radius:14px;padding:18px 18px 16px;margin-top:14px;color:#fff;position:relative;overflow:hidden}
+.verdict::after{content:"";position:absolute;right:-30px;top:0;bottom:0;width:90px;background:repeating-linear-gradient(135deg,rgba(255,255,255,.14) 0 10px,transparent 10px 20px)}
+.verdict .k{font-size:14px;opacity:.9}
+.verdict .big{font-family:"Barlow Condensed",sans-serif;font-size:clamp(34px,9vw,52px);font-weight:700;line-height:1}
+.verdict .why{margin-top:6px;font-size:15px;max-width:52ch}
+.v-good{background:#137a3e}.v-ok{background:#a36400}.v-bad{background:#b3261e}.v-wait{background:#4a5550}
+.rows{display:grid;gap:0}
+.row{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.row .l{color:var(--mute)}
+.row .r{text-align:right;font-weight:500}
+.prov{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:10px 0;border-top:1px solid var(--line)}
+.prov:first-of-type{border-top:0}
+.prov b{font-weight:600}
+.tag{display:inline-block;font-size:13px;padding:1px 8px;border-radius:99px;background:var(--line);white-space:nowrap}
+.tag.fiber{background:var(--good);color:#fff}.tag.cable{background:var(--water);color:#fff}
+.meter{height:8px;border-radius:9px;background:var(--line);overflow:hidden;margin-top:4px}
+.meter i{display:block;height:100%;background:var(--good)}
+.note{font-size:13px;color:var(--mute);margin-top:10px}
+.links{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:99px;border:1.5px solid var(--line);text-decoration:none;color:var(--ink);background:var(--card);font-weight:500;cursor:pointer}
+.err{color:var(--bad)}
+.skel{color:var(--mute)}
+.flood-x{color:var(--good)}.flood-sfha{color:var(--bad)}
+</style>
+<main class="wrap">
+  <p class="status" id="status" role="status"></p>
+  <div id="out"></div>
+
+<style>
+.saved h2 span{font-family:Inter,sans-serif;font-size:14px;font-weight:500;color:var(--mute)}
+.item{border-top:1px solid var(--line);padding:12px 0;display:grid;gap:8px}
+.item:first-of-type{border-top:0}
+.item .top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.item .t{font-weight:600;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line)}
+.item .meta{font-size:14px;color:var(--mute)}
+.item .ed{display:grid;grid-template-columns:120px minmax(0,1fr);gap:8px}
+.item input,.item textarea{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.item textarea{min-height:44px;resize:vertical}
+.x{background:none;border:0;color:var(--mute);min-width:44px;min-height:44px;cursor:pointer;font-size:20px}
+@media(max-width:520px){.item .ed{grid-template-columns:minmax(0,1fr)}}
+</style>
+  <section class="card saved" id="saved"></section>
+  <p class="note">Data: FCC Broadband Data Collection (via Esri Living Atlas, by census block), FEMA National Flood Hazard Layer, USGS elevation, NC OneMap parcels (NC only), OpenStreetMap. Always confirm internet with the provider for the exact address before you buy.</p>
+</main>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const BDC='https://services8.arcgis.com/peDZJliSvYims39Q/arcgis/rest/services/FCC_Broadband_Data_Collection_December_2024_View/FeatureServer';
+const NFHL='https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer';
+const GEO='https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer';
+const NCP='https://services.nconemap.gov/secure/rest/services/NC1Map_Parcels/FeatureServer/1';
+const TECH={0:'Other',10:'DSL (copper)',40:'Cable',50:'Fiber',60:'Satellite (GEO)',61:'Starlink-type satellite (LEO)',70:'Fixed wireless',71:'Fixed wireless (licensed)',72:'Fixed wireless (CBRS)'};
+const RANK={50:1,40:2,71:3,72:4,70:5,10:6,0:7,61:8,60:9};
+let current=null;
+
+async function getJSON(url,opt={},ms=20000){
+  const ac=new AbortController();const t=setTimeout(()=>ac.abort(),ms);
+  try{const r=await fetch(url,{...opt,signal:ac.signal});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();if(j&&j.error)throw new Error(j.error.message||'service error');return j}
+  finally{clearTimeout(t)}
+}
+function qs(o){return new URLSearchParams(o).toString()}
+function ptQuery(base,lat,lon,fields='*'){
+  return getJSON(base+'/query?'+qs({f:'json',geometry:`${lon},${lat}`,geometryType:'esriGeometryPoint',inSR:'4326',spatialRel:'esriSpatialRelIntersects',outFields:fields,returnGeometry:'false'}));
+}
+function miles(a,b,c,d){const R=3958.8,r=x=>x*Math.PI/180;const dl=r(c-a),dn=r(d-b);const h=Math.sin(dl/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+function fmtMoney(n){return n?'$'+Math.round(n).toLocaleString():'—'}
+function status(t){$('#status').textContent=t||''}
+
+/* ---------- search ---------- */
+async function geocode(text){
+  try{
+    const j=await getJSON(GEO+'/findAddressCandidates?'+qs({f:'json',singleLine:text,maxLocations:5,countryCode:'USA',outFields:'Match_addr,Addr_type,Region'}));
+    const c=(j.candidates||[]).filter(c=>c.score>=75);
+    if(c.length)return c.map(c=>({label:c.address,lat:c.location.y,lon:c.location.x}));
+  }catch(e){}
+  const j=await getJSON('https://nominatim.openstreetmap.org/search?'+qs({format:'json',q:text,countrycodes:'us',limit:5}));
+  return j.map(r=>({label:r.display_name,lat:+r.lat,lon:+r.lon}));
+}
+$('#f').addEventListener('submit',async e=>{
+  e.preventDefault();const text=$('#q').value.trim();if(!text)return;
+  $('#matches').innerHTML='';status('Finding that address…');
+  try{
+    const list=await geocode(text);
+    if(!list.length){status('Couldn\'t find that address. Try adding the city and state.');return}
+    if(list.length===1||text.length>8&&list[0].label.toLowerCase().startsWith(text.toLowerCase().slice(0,8))){run(list[0]);return}
+    status('Which one?');
+    $('#matches').innerHTML=list.map((m,i)=>`<button type="button" data-i="${i}">${esc(m.label)}</button>`).join('');
+    $('#matches').onclick=ev=>{const b=ev.target.closest('button');if(b){$('#matches').innerHTML='';run(list[+b.dataset.i])}};
+  }catch(err){status('Address search failed ('+err.message+'). Check your connection and try again.')}
+});
+$('#here').addEventListener('click',()=>{
+  if(!navigator.geolocation){status('Location isn\'t available in this browser.');return}
+  status('Getting your location…');
+  navigator.geolocation.getCurrentPosition(async p=>{
+    const lat=p.coords.latitude,lon=p.coords.longitude;let label=`${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+    try{const j=await getJSON(GEO+'/reverseGeocode?'+qs({f:'json',location:`${lon},${lat}`}));if(j.address&&j.address.Match_addr)label=j.address.Match_addr}catch(e){}
+    $('#q').value=label;run({label,lat,lon});
+  },err=>status('Couldn\'t get location: '+err.message),{enableHighAccuracy:true,timeout:15000});
+});
+
+/* ---------- lookup ---------- */
+function shell(p){
+  $('#out').innerHTML=`
+  <div class="addr"><h2>${esc(p.label)}</h2><div class="sub">${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}</div></div>
+  <div class="verdict v-wait" id="verdict"><div class="k">Internet</div><div class="big">Checking…</div><div class="why">Looking up FCC provider filings.</div></div>
+  <section class="card"><h2>Internet providers</h2><div id="isp" class="skel">Loading…</div></section>
+  <section class="card"><h2>Flood zone</h2><div id="flood" class="skel">Loading…</div></section>
+  <section class="card"><h2>Land &amp; parcel</h2><div id="land" class="skel">Loading…</div></section>
+  <section class="card"><h2>Nearby</h2><div id="near" class="skel">Loading…</div></section>
+  <section class="card"><h2>More checks</h2><div class="links" id="links"></div>
+    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="save" type="button">Save to my list</button><button class="chip" id="copy" type="button">Copy summary</button></div></section>`;
+  const a=encodeURIComponent(p.label);
+  const L=[
+    ['FCC internet map (exact address)','https://broadbandmap.fcc.gov/home'],
+    ['FCC cell coverage map','https://broadbandmap.fcc.gov/home?version=&speed=&tech=&selectedTab=mobile'],
+    ['FEMA flood map','https://msc.fema.gov/portal/search?AddressQuery='+a],
+    ['Google Maps',`https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`],
+    ['Street View',`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.lat},${p.lon}`],
+    ['Zillow','https://www.zillow.com/homes/'+a+'_rb/']
+  ];
+  $('#links').innerHTML=L.map(([t,u])=>`<a class="chip" href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`).join('');
+  $('#save').onclick=saveCurrent;
+  $('#copy').onclick=async()=>{try{await navigator.clipboard.writeText(summaryText(current));$('#copy').textContent='Copied'}catch(e){$('#copy').textContent='Copy blocked'}};
+}
+
+async function run(p){
+  current={label:p.label,lat:p.lat,lon:p.lon,t:Date.now()};
+  status('');shell(p);window.scrollTo({top:0});
+  await Promise.allSettled([doInternet(p),doFlood(p),doLand(p),doNear(p)]);
+}
+
+async function doInternet(p){
+  const box=$('#isp'),v=$('#verdict');
+  try{
+    const b=await ptQuery(BDC+'/4',p.lat,p.lon);
+    const blk=b.features&&b.features[0]&&b.features[0].attributes;
+    if(!blk)throw new Error('no census block found here');
+    const t=await getJSON(BDC+'/7/query?'+qs({f:'json',where:`GEOID='${String(blk.GEOID).replace(/'/g,'')}'`,outFields:'ProviderName,Technology,TotalBSLs,ServedBSLs,UnderservedBSLs,UnservedBSLs',returnGeometry:'false',resultRecordCount:500}));
+    const rows=(t.features||[]).map(f=>f.attributes);
+    const total=blk.TotalBSLs||Math.max(0,...rows.map(r=>r.TotalBSLs||0));
+    const land=rows.filter(r=>r.Technology!==60&&r.Technology!==61).sort((a,b)=>(RANK[a.Technology]-RANK[b.Technology])||(b.ServedBSLs-a.ServedBSLs));
+    const sat=[...new Set(rows.filter(r=>r.Technology===60||r.Technology===61).map(r=>r.ProviderName))];
+    const has=code=>land.some(r=>r.Technology===code&&(r.ServedBSLs||0)>0);
+    const fiber=land.filter(r=>r.Technology===50&&(r.ServedBSLs||0)>0);
+    let cls,big,why;
+    if(fiber.length){cls='v-good';big='Fiber here';why=`${[...new Set(fiber.map(r=>r.ProviderName))].join(', ')} reports fiber in this block.`}
+    else if(has(40)){cls='v-good';big='Cable here';why='No fiber reported, but cable internet (100/20 Mbps or better) is.'}
+    else if(has(71)||has(72)||has(70)||has(10)){cls='v-ok';big='Fixed wireless / DSL';why='No fiber or cable reported. Expect fixed wireless or DSL; check real speeds with neighbors.'}
+    else if(land.length){cls='v-ok';big='Slow wired only';why='Wired service is reported, but under 100/20 Mbps.'}
+    else{cls='v-bad';big='Satellite only';why='No wired or fixed-wireless provider reported. Starlink would likely be your option.'}
+    v.className='verdict '+cls;v.querySelector('.big').textContent=big;v.querySelector('.why').textContent=why;
+    current.internet=big;current.isps=[...new Set(land.filter(r=>r.ServedBSLs>0).map(r=>r.ProviderName))].slice(0,4).join(', ');
+    const pct=total?Math.round(100*(blk.ServedBSLs||0)/total):0;
+    box.className='';
+    box.innerHTML=`
+      <div class="rows"><div class="row"><span class="l">Homes in this census block with 100/20 Mbps+</span><span class="r">${blk.ServedBSLs??'—'} of ${total||'—'}</span></div></div>
+      <div class="meter" aria-hidden="true"><i style="width:${pct}%"></i></div>
+      <div style="margin-top:12px">${land.length?land.map(r=>{
+        const tech=TECH[r.Technology]||'Other';const cl=r.Technology===50?'fiber':r.Technology===40?'cable':'';
+        const fast=r.ServedBSLs||0,mid=r.UnderservedBSLs||0;
+        return `<div class="prov"><b>${esc(r.ProviderName)}</b><span class="tag ${cl}">${esc(tech)}</span>
+        <span class="l" style="color:var(--mute);font-size:14px;grid-column:1/-1">${fast?`100/20+ at ${fast} of ${r.TotalBSLs||total} homes`:mid?`25–100 Mbps at ${mid} of ${r.TotalBSLs||total} homes`:'Under 25 Mbps'}</span></div>`}).join(''):'<p>No wired or fixed-wireless providers reported in this block.</p>'}</div>
+      ${sat.length?`<p class="note">Satellite also available: ${esc(sat.join(', '))}</p>`:''}
+      <p class="note">FCC data is reported per census block (${esc(blk.CountyName||'')} ${esc(blk.StateAbbr||'')}, block ${esc(blk.GEOID)}). A provider listed here serves at least some homes in the block, not necessarily this one. Open the FCC map below to see this exact house.</p>`;
+  }catch(e){
+    v.className='verdict v-wait';v.querySelector('.big').textContent='Unknown';v.querySelector('.why').textContent='Couldn\'t reach the FCC data. Use the FCC map link below.';
+    box.innerHTML=`<p class="err">Internet lookup failed: ${esc(e.message)}</p>`;
+  }
+}
+
+async function doFlood(p){
+  const box=$('#flood');
+  try{
+    const [z,pn]=await Promise.all([ptQuery(NFHL+'/28',p.lat,p.lon,'FLD_ZONE,ZONE_SUBTY,SFHA_TF,STATIC_BFE'),ptQuery(NFHL+'/3',p.lat,p.lon,'FIRM_PAN,EFF_DATE,PANEL_TYP').catch(()=>({features:[]}))]);
+    const a=z.features&&z.features[0]&&z.features[0].attributes;
+    const panel=pn.features&&pn.features[0]&&pn.features[0].attributes;
+    const eff=panel&&panel.EFF_DATE?new Date(panel.EFF_DATE).toLocaleDateString('en-US',{timeZone:'UTC'}):'—';
+    let zone,msg,cls;
+    if(!a){zone='Not mapped';msg='No FEMA flood zone polygon here (may be unmapped or not digitized).';cls=''}
+    else{zone=a.FLD_ZONE+(a.ZONE_SUBTY?' ('+a.ZONE_SUBTY.toLowerCase()+')':'');
+      const sfha=a.SFHA_TF==='T';cls=sfha?'flood-sfha':'flood-x';
+      msg=sfha?'In the Special Flood Hazard Area: a mortgage will likely require flood insurance.':'Outside the Special Flood Hazard Area. Flood insurance usually not required.'}
+    current.flood=zone;
+    let elev='—';
+    try{const e=await getJSON('https://epqs.nationalmap.gov/v1/json?'+qs({x:p.lon,y:p.lat,wkid:4326,units:'Feet',includeDate:'false'}));const n=parseFloat(e.value);if(isFinite(n)&&n>-1000)elev=Math.round(n).toLocaleString()+' ft'}catch(e){}
+    current.elev=elev;
+    box.className='';
+    box.innerHTML=`<div class="rows">
+      <div class="row"><span class="l">FEMA zone</span><span class="r ${cls}">${esc(zone)}</span></div>
+      ${a&&a.STATIC_BFE>-9000?`<div class="row"><span class="l">Base flood elevation</span><span class="r">${esc(a.STATIC_BFE)} ft</span></div>`:''}
+      <div class="row"><span class="l">FIRM panel</span><span class="r">${esc(panel?panel.FIRM_PAN:'—')}</span></div>
+      <div class="row"><span class="l">Panel effective</span><span class="r">${esc(eff)}</span></div>
+      <div class="row"><span class="l">Ground elevation (USGS)</span><span class="r">${esc(elev)}</span></div></div>
+      <p class="note">${esc(msg)}</p>`;
+  }catch(e){box.innerHTML=`<p class="err">Flood lookup failed: ${esc(e.message)}. Try the FEMA flood map link.</p>`}
+}
+
+async function doLand(p){
+  const box=$('#land');
+  const inNC=p.lat>33.7&&p.lat<36.7&&p.lon>-84.4&&p.lon<-75.3;
+  if(!inNC){box.className='';box.innerHTML='<p>Parcel details are built in for North Carolina only. Check the county GIS site for this address.</p>';return}
+  try{
+    const j=await ptQuery(NCP,p.lat,p.lon,'parno,ownname,gisacres,parval,landval,improvval,structyear,parusedesc,subdivisio,saledatetx,saledate,sourceref,legdecfull,cntyname');
+    const a=j.features&&j.features[0]&&j.features[0].attributes;
+    if(!a){box.innerHTML='<p>No parcel found at this point (the geocoded pin may sit in a road). Try the exact address again.</p>';return}
+    const sale=a.saledatetx||(a.saledate?new Date(a.saledate).toLocaleDateString('en-US',{timeZone:'UTC'}):'');
+    current.acres=a.gisacres?(+a.gisacres).toFixed(2):'';current.pin=a.parno||'';
+    const R=[['County',a.cntyname],['Parcel #',a.parno],['Acres (GIS)',a.gisacres?(+a.gisacres).toFixed(2):''],['Owner',a.ownname],['Tax value',fmtMoney(a.parval)],['Land / building',a.landval||a.improvval?fmtMoney(a.landval)+' / '+fmtMoney(a.improvval):''],['Year built',a.structyear>0?a.structyear:''],['Use',a.parusedesc],['Subdivision',a.subdivisio],['Last sale',sale],['Deed reference',a.sourceref],['Legal description',a.legdecfull]].filter(r=>r[1]);
+    box.className='';
+    box.innerHTML=`<div class="rows">${R.map(([l,v])=>`<div class="row"><span class="l">${esc(l)}</span><span class="r">${esc(v)}</span></div>`).join('')}</div><p class="note">From NC OneMap's statewide parcel layer; counties update on their own schedules.</p>`;
+  }catch(e){box.innerHTML=`<p class="err">Parcel lookup failed: ${esc(e.message)}</p>`}
+}
+
+async function doNear(p){
+  const box=$('#near');
+  const q=`[out:json][timeout:25];(nwr(around:40000,${p.lat},${p.lon})[amenity=hospital];nwr(around:20000,${p.lat},${p.lon})[shop=supermarket];nwr(around:20000,${p.lat},${p.lon})[amenity=fire_station];nwr(around:20000,${p.lat},${p.lon})[amenity=school];);out center tags;`;
+  try{
+    const j=await getJSON('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}},30000);
+    const cats=[['Grocery store',t=>t.shop==='supermarket'],['Hospital',t=>t.amenity==='hospital'],['Fire station',t=>t.amenity==='fire_station'],['School',t=>t.amenity==='school']];
+    const out=cats.map(([name,fn])=>{
+      let best=null;
+      for(const el of j.elements||[]){if(!el.tags||!fn(el.tags))continue;const la=el.lat??el.center?.lat,lo=el.lon??el.center?.lon;if(la==null)continue;const d=miles(p.lat,p.lon,la,lo);if(!best||d<best.d)best={d,n:el.tags.name||'(unnamed)'}}
+      return {name,best};
+    });
+    const g=out[0].best;current.grocery=g?g.d.toFixed(1)+' mi':'';
+    box.className='';
+    box.innerHTML=`<div class="rows">${out.map(o=>`<div class="row"><span class="l">${esc(o.name)}</span><span class="r">${o.best?esc(o.best.n)+' · '+o.best.d.toFixed(1)+' mi':'None within range'}</span></div>`).join('')}</div><p class="note">Straight-line distance from OpenStreetMap. Driving distance will be longer.</p>`;
+  }catch(e){box.innerHTML=`<p class="err">Nearby lookup failed (${esc(e.message)}). OpenStreetMap's server may be busy; try again in a minute.</p>`}
+}
+
+/* ---------- saved list ---------- */
+const KEY='house-check-saved-v1';
+function load(){try{return JSON.parse(localStorage.getItem(KEY))||[]}catch(e){return []}}
+function store(list){try{localStorage.setItem(KEY,JSON.stringify(list))}catch(e){status('Couldn\'t save on this device.')}}
+function summaryText(c){if(!c)return'';return [c.label,`Internet: ${c.internet||'?'}${c.isps?' ('+c.isps+')':''}`,`Flood zone: ${c.flood||'?'}`,c.acres?`Acres: ${c.acres}${c.pin?' · Parcel '+c.pin:''}`:'',c.elev&&c.elev!=='—'?`Elevation: ${c.elev}`:'',c.grocery?`Nearest grocery: ${c.grocery}`:'',c.price?`Price: ${c.price}`:'',c.notes?`Notes: ${c.notes}`:''].filter(Boolean).join('\n')}
+function saveCurrent(){
+  if(!current)return;const list=load();const i=list.findIndex(x=>x.label===current.label);
+  const keep=i>=0?{price:list[i].price,notes:list[i].notes}:{};
+  const rec={...current,...keep};if(i>=0)list[i]=rec;else list.unshift(rec);
+  store(list);renderSaved();$('#save').textContent='Saved ✓';
+}
+function renderSaved(){
+  const list=load();const s=$('#saved');
+  if(!list.length){s.innerHTML='<h2>My houses</h2><p class="skel">Houses you save show up here so you can compare them. Add the asking price and notes to each.</p>';return}
+  s.innerHTML=`<h2>My houses <span>${list.length} saved</span></h2>`+list.map((h,i)=>`
+    <div class="item" data-i="${i}">
+      <div class="top"><div><div class="t" data-act="open">${esc(h.label)}</div>
+        <div class="meta">${esc([h.internet,h.flood&&'Flood '+h.flood,h.acres&&h.acres+' ac',h.grocery&&'Grocery '+h.grocery].filter(Boolean).join(' · '))}</div></div>
+        <button class="x" data-act="del" aria-label="Remove">×</button></div>
+      <div class="ed"><input data-f="price" placeholder="Price" value="${esc(h.price||'')}" aria-label="Asking price"><textarea data-f="notes" rows="1" placeholder="Notes" aria-label="Notes">${esc(h.notes||'')}</textarea></div>
+    </div>`).join('')+`<div style="margin-top:12px"><button class="chip" id="copyall" type="button">Copy whole list</button></div>`;
+  $('#copyall').onclick=async()=>{try{await navigator.clipboard.writeText(load().map(summaryText).join('\n\n'));$('#copyall').textContent='Copied'}catch(e){$('#copyall').textContent='Copy blocked'}};
+}
+$('#saved').addEventListener('click',e=>{
+  const b=e.target.closest('[data-act]');if(!b)return;const i=+b.closest('.item').dataset.i;const list=load();
+  if(b.dataset.act==='del'){list.splice(i,1);store(list);renderSaved()}
+  if(b.dataset.act==='open'){const h=list[i];$('#q').value=h.label;run(h)}
+});
+$('#saved').addEventListener('input',e=>{
+  const f=e.target.dataset.f;if(!f)return;const i=+e.target.closest('.item').dataset.i;const list=load();list[i][f]=e.target.value;store(list);
+  if(current&&current.label===list[i].label)current[f]=e.target.value;
+});
+renderSaved();
+}
+</script>
+</body>
+</html>
