@@ -113,12 +113,13 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const BDC='https://services8.arcgis.com/peDZJliSvYims39Q/arcgis/rest/services/FCC_Broadband_Data_Collection_December_2024_View/FeatureServer';
 const NFHL='https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer';
 const GEO='https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer';
+const ESRIFLOOD='https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/USA_Flood_Hazard_Reduced_Set_gdb/FeatureServer/0';
 const NCP='https://services.nconemap.gov/secure/rest/services/NC1Map_Parcels/FeatureServer/1';
 const TECH={0:'Other',10:'DSL (copper)',40:'Cable',50:'Fiber',60:'Satellite (GEO)',61:'Starlink-type satellite (LEO)',70:'Fixed wireless',71:'Fixed wireless (licensed)',72:'Fixed wireless (CBRS)'};
 const RANK={50:1,40:2,71:3,72:4,70:5,10:6,0:7,61:8,60:9};
 let current=null;
 
-async function getJSON(url,opt={},ms=20000){
+async function getJSON(url,opt={},ms=25000){
   const ac=new AbortController();const t=setTimeout(()=>ac.abort(),ms);
   try{const r=await fetch(url,{...opt,signal:ac.signal});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();if(j&&j.error)throw new Error(j.error.message||'service error');return j}
   finally{clearTimeout(t)}
@@ -239,12 +240,17 @@ async function doInternet(p){
 async function doFlood(p){
   const box=$('#flood');
   try{
-    const [z,pn]=await Promise.all([ptQuery(NFHL+'/28',p.lat,p.lon,'FLD_ZONE,ZONE_SUBTY,SFHA_TF,STATIC_BFE'),ptQuery(NFHL+'/3',p.lat,p.lon,'FIRM_PAN,EFF_DATE,PANEL_TYP').catch(()=>({features:[]}))]);
+    const retry=async f=>{try{return await f()}catch(e){await new Promise(r=>setTimeout(r,1500));return f()}};
+    let fallback=false;
+    const [z,pn]=await Promise.all([
+      retry(()=>ptQuery(NFHL+'/28',p.lat,p.lon,'FLD_ZONE,ZONE_SUBTY,SFHA_TF,STATIC_BFE')).catch(async()=>{fallback=true;return ptQuery(ESRIFLOOD,p.lat,p.lon,'FLD_ZONE,ZONE_SUBTY,SFHA_TF,STATIC_BFE')}),
+      retry(()=>ptQuery(NFHL+'/3',p.lat,p.lon,'FIRM_PAN,EFF_DATE,PANEL_TYP')).catch(()=>({features:[]}))]);
     const a=z.features&&z.features[0]&&z.features[0].attributes;
     const panel=pn.features&&pn.features[0]&&pn.features[0].attributes;
     const eff=panel&&panel.EFF_DATE?new Date(panel.EFF_DATE).toLocaleDateString('en-US',{timeZone:'UTC'}):'—';
     let zone,msg,cls;
-    if(!a){zone='Not mapped';msg='No FEMA flood zone polygon here (may be unmapped or not digitized).';cls=''}
+    if(!a&&fallback){zone='Not in high-risk zone';msg='FEMA\'s server didn\'t answer, so this came from Esri\'s copy of the high-risk flood areas: no high-risk area at this point. Confirm with the FEMA flood map link.';cls='flood-x'}
+    else if(!a){zone='Not mapped';msg='No FEMA flood zone polygon here (may be unmapped or not digitized).';cls=''}
     else{zone=a.FLD_ZONE+(a.ZONE_SUBTY?' ('+a.ZONE_SUBTY.toLowerCase()+')':'');
       const sfha=a.SFHA_TF==='T';cls=sfha?'flood-sfha':'flood-x';
       msg=sfha?'In the Special Flood Hazard Area: a mortgage will likely require flood insurance.':'Outside the Special Flood Hazard Area. Flood insurance usually not required.'}
@@ -281,12 +287,12 @@ async function doLand(p){
 
 async function doNear(p){
   const box=$('#near');
-  const cats=[['Grocery store','Grocery'],['Hospital','Hospital'],['Fire station','Fire Station'],['School','School'],['Pharmacy','Pharmacy'],['Gas station','Gas Station']];
-  const one=async([label,cat])=>{
+  const cats=[['Grocery store','Grocery'],['Hospital','Hospital',/hospital|medical center|regional med/i,/clinic|ob.?gyn|urgent|dental|veterin|animal|pediatric|physician|practice|imaging|rehab/i],['Fire station','Fire Station'],['School','School',/school|academy|elementary|middle|high|primary|charter/i,/driving|beauty|dance|martial|ymca|daycare|day care|preschool|child care|music|swim|bible|cosmetology/i],['Pharmacy','Pharmacy'],['Gas station','Gas Station']];
+  const one=async([label,cat,need,skip])=>{
     try{
-      const j=await getJSON(GEO+'/findAddressCandidates?'+qs({f:'json',category:cat,location:`${p.lon},${p.lat}`,maxLocations:10,outFields:'PlaceName,Place_addr'}));
+      const j=await getJSON(GEO+'/findAddressCandidates?'+qs({f:'json',category:cat,location:`${p.lon},${p.lat}`,maxLocations:need?40:10,outFields:'PlaceName,Place_addr'}));
       let best=null;
-      for(const c of j.candidates||[]){const d=miles(p.lat,p.lon,c.location.y,c.location.x);if(d<=40&&(!best||d<best.d))best={d,n:(c.attributes&&c.attributes.PlaceName)||c.address}}
+      for(const c of j.candidates||[]){const n=(c.attributes&&c.attributes.PlaceName)||c.address||'';if(need&&(!need.test(n)||skip.test(n)))continue;const d=miles(p.lat,p.lon,c.location.y,c.location.x);if(d<=40&&(!best||d<best.d))best={d,n}}
       return {label,best};
     }catch(e){return {label,best:null,err:true}}
   };
