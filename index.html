@@ -230,7 +230,8 @@ async function doInternet(p){
       ${sat.length?`<p class="note">Satellite also available: ${esc(sat.join(', '))}</p>`:''}
       <p class="note">FCC data is reported per census block (${esc(blk.CountyName||'')} ${esc(blk.StateAbbr||'')}, block ${esc(blk.GEOID)}). A provider listed here serves at least some homes in the block, not necessarily this one.</p>
       <a class="btn" style="display:inline-flex;align-items:center;margin-top:10px;text-decoration:none" target="_blank" rel="noopener" href="https://broadbandmap.fcc.gov/location-summary/fixed?zoom=17.5&vlon=${p.lon.toFixed(6)}&vlat=${p.lat.toFixed(6)}&br=r&speed=100_20&tech=1_2_3_6_7">Check this exact house on the FCC map</a>
-      <p class="note">Opens zoomed to the house. Tap the dot on the house for its exact providers and speeds.</p>`;
+      <p class="note">Opens zoomed to the house; tap the dot on the house. Tapping the button also copies the address, so if the FCC map opens zoomed out, paste it into the FCC search box.</p>`;
+    box.querySelector('a.btn').addEventListener('click',()=>{try{navigator.clipboard.writeText(p.label)}catch(e){}});
   }catch(e){
     v.className='verdict v-wait';v.querySelector('.big').textContent='Unknown';v.querySelector('.why').textContent='Couldn\'t reach the FCC data. Use the FCC map link below.';
     box.innerHTML=`<p class="err">Internet lookup failed: ${esc(e.message)}</p>`;
