@@ -103,7 +103,7 @@ header p{margin:4px 0 16px;color:#b9c2bc;font-size:15px}
 @media(max-width:520px){.item .ed{grid-template-columns:minmax(0,1fr)}}
 </style>
   <section class="card saved" id="saved"></section>
-  <p class="note">Data: FCC Broadband Data Collection (via Esri Living Atlas, by census block), FEMA National Flood Hazard Layer, USGS elevation, NC OneMap parcels (NC only), OpenStreetMap. Always confirm internet with the provider for the exact address before you buy.</p>
+  <p class="note">Data: FCC Broadband Data Collection (via Esri Living Atlas, by census block), FEMA National Flood Hazard Layer, USGS elevation, NC OneMap parcels (NC only), Esri places. Always confirm internet with the provider for the exact address before you buy.</p>
 </main>
 
 <script>
@@ -175,9 +175,10 @@ function shell(p){
   <section class="card"><h2>More checks</h2><div class="links" id="links"></div>
     <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="save" type="button">Save to my list</button><button class="chip" id="copy" type="button">Copy summary</button></div></section>`;
   const a=encodeURIComponent(p.label);
+  const v=`zoom=17.5&vlon=${p.lon.toFixed(6)}&vlat=${p.lat.toFixed(6)}&br=r&speed=100_20`;
   const L=[
-    ['FCC internet map (exact address)','https://broadbandmap.fcc.gov/home'],
-    ['FCC cell coverage map','https://broadbandmap.fcc.gov/home?version=&speed=&tech=&selectedTab=mobile'],
+    ['FCC internet map at this house','https://broadbandmap.fcc.gov/location-summary/fixed?'+v+'&tech=1_2_3_6_7'],
+    ['FCC cell coverage here','https://broadbandmap.fcc.gov/location-summary/mobile?'+v],
     ['FEMA flood map','https://msc.fema.gov/portal/search?AddressQuery='+a],
     ['Google Maps',`https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`],
     ['Street View',`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.lat},${p.lon}`],
@@ -226,7 +227,9 @@ async function doInternet(p){
         return `<div class="prov"><b>${esc(r.ProviderName)}</b><span class="tag ${cl}">${esc(tech)}</span>
         <span class="l" style="color:var(--mute);font-size:14px;grid-column:1/-1">${fast?`100/20+ at ${fast} of ${r.TotalBSLs||total} homes`:mid?`25–100 Mbps at ${mid} of ${r.TotalBSLs||total} homes`:'Under 25 Mbps'}</span></div>`}).join(''):'<p>No wired or fixed-wireless providers reported in this block.</p>'}</div>
       ${sat.length?`<p class="note">Satellite also available: ${esc(sat.join(', '))}</p>`:''}
-      <p class="note">FCC data is reported per census block (${esc(blk.CountyName||'')} ${esc(blk.StateAbbr||'')}, block ${esc(blk.GEOID)}). A provider listed here serves at least some homes in the block, not necessarily this one. Open the FCC map below to see this exact house.</p>`;
+      <p class="note">FCC data is reported per census block (${esc(blk.CountyName||'')} ${esc(blk.StateAbbr||'')}, block ${esc(blk.GEOID)}). A provider listed here serves at least some homes in the block, not necessarily this one.</p>
+      <a class="btn" style="display:inline-flex;align-items:center;margin-top:10px;text-decoration:none" target="_blank" rel="noopener" href="https://broadbandmap.fcc.gov/location-summary/fixed?zoom=17.5&vlon=${p.lon.toFixed(6)}&vlat=${p.lat.toFixed(6)}&br=r&speed=100_20&tech=1_2_3_6_7">Check this exact house on the FCC map</a>
+      <p class="note">Opens zoomed to the house. Tap the dot on the house for its exact providers and speeds.</p>`;
   }catch(e){
     v.className='verdict v-wait';v.querySelector('.big').textContent='Unknown';v.querySelector('.why').textContent='Couldn\'t reach the FCC data. Use the FCC map link below.';
     box.innerHTML=`<p class="err">Internet lookup failed: ${esc(e.message)}</p>`;
@@ -278,19 +281,20 @@ async function doLand(p){
 
 async function doNear(p){
   const box=$('#near');
-  const q=`[out:json][timeout:25];(nwr(around:40000,${p.lat},${p.lon})[amenity=hospital];nwr(around:20000,${p.lat},${p.lon})[shop=supermarket];nwr(around:20000,${p.lat},${p.lon})[amenity=fire_station];nwr(around:20000,${p.lat},${p.lon})[amenity=school];);out center tags;`;
-  try{
-    const j=await getJSON('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}},30000);
-    const cats=[['Grocery store',t=>t.shop==='supermarket'],['Hospital',t=>t.amenity==='hospital'],['Fire station',t=>t.amenity==='fire_station'],['School',t=>t.amenity==='school']];
-    const out=cats.map(([name,fn])=>{
+  const cats=[['Grocery store','Grocery'],['Hospital','Hospital'],['Fire station','Fire Station'],['School','School'],['Pharmacy','Pharmacy'],['Gas station','Gas Station']];
+  const one=async([label,cat])=>{
+    try{
+      const j=await getJSON(GEO+'/findAddressCandidates?'+qs({f:'json',category:cat,location:`${p.lon},${p.lat}`,maxLocations:10,outFields:'PlaceName,Place_addr'}));
       let best=null;
-      for(const el of j.elements||[]){if(!el.tags||!fn(el.tags))continue;const la=el.lat??el.center?.lat,lo=el.lon??el.center?.lon;if(la==null)continue;const d=miles(p.lat,p.lon,la,lo);if(!best||d<best.d)best={d,n:el.tags.name||'(unnamed)'}}
-      return {name,best};
-    });
-    const g=out[0].best;current.grocery=g?g.d.toFixed(1)+' mi':'';
-    box.className='';
-    box.innerHTML=`<div class="rows">${out.map(o=>`<div class="row"><span class="l">${esc(o.name)}</span><span class="r">${o.best?esc(o.best.n)+' · '+o.best.d.toFixed(1)+' mi':'None within range'}</span></div>`).join('')}</div><p class="note">Straight-line distance from OpenStreetMap. Driving distance will be longer.</p>`;
-  }catch(e){box.innerHTML=`<p class="err">Nearby lookup failed (${esc(e.message)}). OpenStreetMap's server may be busy; try again in a minute.</p>`}
+      for(const c of j.candidates||[]){const d=miles(p.lat,p.lon,c.location.y,c.location.x);if(d<=40&&(!best||d<best.d))best={d,n:(c.attributes&&c.attributes.PlaceName)||c.address}}
+      return {label,best};
+    }catch(e){return {label,best:null,err:true}}
+  };
+  const out=await Promise.all(cats.map(one));
+  if(out.every(o=>o.err)){box.innerHTML='<p class="err">Nearby lookup failed. Check your connection and try again.</p>';return}
+  const g=out[0].best;current.grocery=g?g.d.toFixed(1)+' mi':'';
+  box.className='';
+  box.innerHTML=`<div class="rows">${out.map(o=>`<div class="row"><span class="l">${esc(o.label)}</span><span class="r">${o.best?esc(o.best.n)+' · '+o.best.d.toFixed(1)+' mi':o.err?'Lookup failed':'None within 40 mi'}</span></div>`).join('')}</div><p class="note">Straight-line distance. Driving distance will be longer.</p>`;
 }
 
 /* ---------- saved list ---------- */
