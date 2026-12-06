@@ -99,11 +99,15 @@ header p{margin:4px 0 16px;color:#b9c2bc;font-size:15px}
 .item .ed{display:grid;grid-template-columns:120px minmax(0,1fr);gap:8px}
 .item input,.item textarea{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 .item textarea{min-height:44px;resize:vertical}
+.pl-add{display:grid;grid-template-columns:140px minmax(0,1fr) auto;gap:8px;margin-top:10px}
+.pl-add input{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+@media(max-width:520px){.pl-add{grid-template-columns:minmax(0,1fr)}}
 .x{background:none;border:0;color:var(--mute);min-width:44px;min-height:44px;cursor:pointer;font-size:20px}
 @media(max-width:520px){.item .ed{grid-template-columns:minmax(0,1fr)}}
 </style>
+  <section class="card" id="places"></section>
   <section class="card saved" id="saved"></section>
-  <p class="note">Data: FCC Broadband Data Collection (via Esri Living Atlas, by census block), FEMA National Flood Hazard Layer, USGS elevation, NC OneMap parcels (NC only), Esri places. Always confirm internet with the provider for the exact address before you buy.</p>
+  <p class="note">Data: FCC Broadband Data Collection (via Esri Living Atlas, by census block), FEMA National Flood Hazard Layer, USGS elevation, NC OneMap parcels (NC only), Esri places, OSRM routing. Always confirm internet with the provider for the exact address before you buy.</p>
 </main>
 
 <script>
@@ -170,6 +174,7 @@ function shell(p){
   <div class="addr"><h2>${esc(p.label)}</h2><div class="sub">${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}</div></div>
   <div class="verdict v-wait" id="verdict"><div class="k">Internet</div><div class="big">Checking…</div><div class="why">Looking up FCC provider filings.</div></div>
   <section class="card"><h2>Internet providers</h2><div id="isp" class="skel">Loading…</div></section>
+  <section class="card"><h2>Drive times</h2><div id="drive" class="skel">Loading…</div></section>
   <section class="card"><h2>Flood zone</h2><div id="flood" class="skel">Loading…</div></section>
   <section class="card"><h2>Land &amp; parcel</h2><div id="land" class="skel">Loading…</div></section>
   <section class="card"><h2>Nearby</h2><div id="near" class="skel">Loading…</div></section>
@@ -193,7 +198,7 @@ function shell(p){
 async function run(p){
   current={label:p.label,lat:p.lat,lon:p.lon,t:Date.now()};
   status('');shell(p);window.scrollTo({top:0});
-  await Promise.allSettled([doInternet(p),doFlood(p),doLand(p),doNear(p)]);
+  await Promise.allSettled([doInternet(p),doFlood(p),doLand(p),doNear(p),doDrive(p)]);
 }
 
 async function doInternet(p){
@@ -304,11 +309,50 @@ async function doNear(p){
   box.innerHTML=`<div class="rows">${out.map(o=>`<div class="row"><span class="l">${esc(o.label)}</span><span class="r">${o.best?esc(o.best.n)+' · '+o.best.d.toFixed(1)+' mi':o.err?'Lookup failed':'None within 40 mi'}</span></div>`).join('')}</div><p class="note">Straight-line distance. Driving distance will be longer.</p>`;
 }
 
+/* ---------- drive times ---------- */
+const PKEY='house-check-places-v1';
+function loadPlaces(){try{return JSON.parse(localStorage.getItem(PKEY))||[]}catch(e){return []}}
+function storePlaces(l){try{localStorage.setItem(PKEY,JSON.stringify(l))}catch(e){status('Couldn\'t save places on this device.')}}
+function fmtMin(s){const m=Math.round(s/60);return m<60?m+' min':Math.floor(m/60)+' hr '+(m%60)+' min'}
+async function doDrive(p){
+  const box=$('#drive');if(!box)return;
+  const pl=loadPlaces();
+  if(!pl.length){box.className='';box.innerHTML='<p>Add places like work or family under <a href="#places">My places</a> to see drive times from every house.</p>';current.drives='';return}
+  try{
+    const coords=[`${p.lon},${p.lat}`,...pl.map(x=>`${x.lon},${x.lat}`)].join(';');
+    const j=await getJSON(`https://router.project-osrm.org/table/v1/driving/${coords}?sources=0&annotations=duration,distance`);
+    if(j.code!=='Ok')throw new Error(j.message||j.code);
+    const dur=j.durations[0],dist=j.distances[0];
+    const rows=pl.map((x,i)=>({n:x.name,t:dur[i+1],d:dist[i+1],x}));
+    current.drives=rows.filter(r=>r.t!=null).map(r=>`${r.n} ${fmtMin(r.t)}`).join(', ');
+    box.className='';
+    box.innerHTML=`<div class="rows">${rows.map(r=>`<div class="row"><span class="l">${esc(r.n)}</span><span class="r">${r.t==null?'No route':`<a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&origin=${p.lat},${p.lon}&destination=${r.x.lat},${r.x.lon}&travelmode=driving">${esc(fmtMin(r.t))} · ${(r.d/1609.34).toFixed(1)} mi</a>`}</span></div>`).join('')}</div><p class="note">Typical drive with no traffic (OpenStreetMap routing). Tap a time to open the route in Google Maps with live traffic.</p>`;
+  }catch(e){box.innerHTML=`<p class="err">Drive time lookup failed (${esc(e.message)}). The free routing server may be busy; try again in a minute.</p>`}
+}
+function renderPlaces(){
+  const pl=loadPlaces();const s=$('#places');
+  s.innerHTML=`<h2>My places</h2><p class="skel" style="margin:0 0 6px">Places you drive to often. Every house shows drive times to these.</p>`+
+    pl.map((x,i)=>`<div class="item" data-i="${i}"><div class="top"><div><div style="font-weight:600">${esc(x.name)}</div><div class="meta">${esc(x.label)}</div></div><button class="x" data-act="delp" aria-label="Remove ${esc(x.name)}">×</button></div></div>`).join('')+
+    `<form class="pl-add" id="pladd"><input id="plname" placeholder="Name (Work)" aria-label="Place name"><input id="pladdr" placeholder="Address" aria-label="Place address"><button class="btn" type="submit">Add</button></form><p class="note" id="plmsg"></p>`;
+  $('#pladd').onsubmit=async e=>{
+    e.preventDefault();const name=$('#plname').value.trim(),addr=$('#pladdr').value.trim();
+    if(!name||!addr){$('#plmsg').textContent='Enter a name and an address.';return}
+    $('#plmsg').textContent='Finding that address…';
+    try{const g=await geocode(addr);if(!g.length){$('#plmsg').textContent='Couldn\'t find that address. Add the city and state.';return}
+      const l=loadPlaces();l.push({name,label:g[0].label,lat:g[0].lat,lon:g[0].lon});storePlaces(l);renderPlaces();if(current)doDrive(current);
+    }catch(err){$('#plmsg').textContent='Address search failed: '+err.message}
+  };
+}
+$('#places').addEventListener('click',e=>{
+  const b=e.target.closest('[data-act="delp"]');if(!b)return;const l=loadPlaces();l.splice(+b.closest('.item').dataset.i,1);storePlaces(l);renderPlaces();if(current)doDrive(current);
+});
+renderPlaces();
+
 /* ---------- saved list ---------- */
 const KEY='house-check-saved-v1';
 function load(){try{return JSON.parse(localStorage.getItem(KEY))||[]}catch(e){return []}}
 function store(list){try{localStorage.setItem(KEY,JSON.stringify(list))}catch(e){status('Couldn\'t save on this device.')}}
-function summaryText(c){if(!c)return'';return [c.label,`Internet: ${c.internet||'?'}${c.isps?' ('+c.isps+')':''}`,`Flood zone: ${c.flood||'?'}`,c.acres?`Acres: ${c.acres}${c.pin?' · Parcel '+c.pin:''}`:'',c.elev&&c.elev!=='—'?`Elevation: ${c.elev}`:'',c.grocery?`Nearest grocery: ${c.grocery}`:'',c.price?`Price: ${c.price}`:'',c.notes?`Notes: ${c.notes}`:''].filter(Boolean).join('\n')}
+function summaryText(c){if(!c)return'';return [c.label,`Internet: ${c.internet||'?'}${c.isps?' ('+c.isps+')':''}`,`Flood zone: ${c.flood||'?'}`,c.acres?`Acres: ${c.acres}${c.pin?' · Parcel '+c.pin:''}`:'',c.elev&&c.elev!=='—'?`Elevation: ${c.elev}`:'',c.grocery?`Nearest grocery: ${c.grocery}`:'',c.drives?`Drive: ${c.drives}`:'',c.price?`Price: ${c.price}`:'',c.notes?`Notes: ${c.notes}`:''].filter(Boolean).join('\n')}
 function saveCurrent(){
   if(!current)return;const list=load();const i=list.findIndex(x=>x.label===current.label);
   const keep=i>=0?{price:list[i].price,notes:list[i].notes}:{};
@@ -321,7 +365,7 @@ function renderSaved(){
   s.innerHTML=`<h2>My houses <span>${list.length} saved</span></h2>`+list.map((h,i)=>`
     <div class="item" data-i="${i}">
       <div class="top"><div><div class="t" data-act="open">${esc(h.label)}</div>
-        <div class="meta">${esc([h.internet,h.flood&&'Flood '+h.flood,h.acres&&h.acres+' ac',h.grocery&&'Grocery '+h.grocery].filter(Boolean).join(' · '))}</div></div>
+        <div class="meta">${esc([h.internet,h.flood&&'Flood '+h.flood,h.acres&&h.acres+' ac',h.grocery&&'Grocery '+h.grocery,h.drives].filter(Boolean).join(' · '))}</div></div>
         <button class="x" data-act="del" aria-label="Remove">×</button></div>
       <div class="ed"><input data-f="price" placeholder="Price" value="${esc(h.price||'')}" aria-label="Asking price"><textarea data-f="notes" rows="1" placeholder="Notes" aria-label="Notes">${esc(h.notes||'')}</textarea></div>
     </div>`).join('')+`<div style="margin-top:12px"><button class="chip" id="copyall" type="button">Copy whole list</button></div>`;
