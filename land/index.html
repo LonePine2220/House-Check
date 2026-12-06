@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Land Check">
+<meta name="theme-color" content="#1d2a1f">
+<title>Land Check</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a field due-diligence sheet for one tract — plain, fast, honest about limits
+   IDEA: the surveyor's site-visit page: outline on the map, then each buildability question answered
+   PICTURE: the parcel outline over aerial/topo with streams, wetlands and flood drawn on it
+   COLOUR and TYPE: field-book ink, flagging-tape orange outline, water blue; Barlow Condensed + Inter
+   LAYOUT: search, map, snapshot chips, then cards; checklist and saved tracts at the end */
+:root{color-scheme:light dark;--bg:light-dark(#f5f4ef,#121614);--card:light-dark(#fff,#1b211e);--ink:light-dark(#18211b,#e8ebe6);--mute:light-dark(#5d6762,#9aa59f);--line:light-dark(#e2e0d8,#2c3430);--tape:#ff6a13;--good:light-dark(#137a3e,#4fc57f);--ok:light-dark(#a36400,#f0b040);--bad:light-dark(#b3261e,#ff7b70);--water:light-dark(#1b5fa8,#6aa8ee)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed",Inter,sans-serif;font-weight:700;line-height:1.05;margin:0}
+a{color:var(--water)}
+button,input,textarea{font:inherit;font-size:16px}
+.wrap{max-width:820px;margin:0 auto;padding:0 max(4vw,14px) 60px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:#1d2a1f;color:#f3f1ea;padding:22px max(4vw,14px) 22px;border-bottom:6px solid var(--tape)}
+header .in{max-width:820px;margin:0 auto}
+header h1{font-size:40px}
+header p{margin:4px 0 14px;color:#b9c2bc;font-size:15px}
+header .sw{color:#ffd2b5;font-size:14px}
+.search{display:flex;gap:8px;flex-wrap:wrap}
+.search input{flex:1 1 240px;min-height:48px;padding:10px 14px;border-radius:10px;border:2px solid transparent;background:#fff;color:#18211b}
+.search input:focus{outline:none;border-color:var(--tape)}
+.btn{min-height:48px;padding:0 18px;border-radius:10px;border:0;background:var(--tape);color:#1a0d02;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;text-decoration:none}
+.btn.ghost{background:transparent;color:inherit;border:1.5px solid currentColor}
+.btn:focus-visible,.chip:focus-visible{outline:3px solid var(--water);outline-offset:2px}
+.matches{margin-top:10px;display:grid;gap:6px}
+.matches button{text-align:left;min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid #3a4540;background:#26332a;color:#f3f1ea;cursor:pointer}
+</style>
+<header><div class="in">
+  <h1>Land Check</h1>
+  <p>Search an address or NC parcel number, or tap a tract on the map. <a class="sw" href="../">House Check →</a></p>
+  <form class="search" id="f">
+    <input id="q" type="search" placeholder="Address or parcel # (e.g. 1770283689)" aria-label="Address or parcel number">
+    <button class="btn" type="submit">Check</button>
+    <button class="btn ghost" type="button" id="here">Use my location</button>
+  </form>
+  <div class="matches" id="matches"></div>
+</div></header>
+
+<style>
+.mapwrap{position:relative;margin-top:16px;border-radius:14px;overflow:hidden;border:1px solid var(--line)}
+#map{height:clamp(300px,52vh,460px);background:#dfe3dc}
+.mapbar{position:absolute;z-index:500;top:10px;right:10px;display:flex;gap:6px}
+.mapbar button{min-height:36px;padding:0 12px;border-radius:8px;border:0;background:rgba(255,255,255,.95);color:#18211b;font-weight:600;font-size:14px;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.mapbar button[aria-pressed=true]{background:#18211b;color:#fff}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mute);margin-top:8px}
+.legend i{display:inline-block;width:18px;height:4px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.status{margin:12px 0 0;color:var(--mute);font-size:14px}
+</style>
+<main class="wrap">
+  <div class="mapwrap"><div id="map" role="application" aria-label="Map. Tap a parcel to check it."></div>
+    <div class="mapbar"><button type="button" id="bImg" aria-pressed="true">Aerial</button><button type="button" id="bTopo" aria-pressed="false">Topo</button></div></div>
+  <div class="legend"><span><i style="background:#ff6a13"></i>Parcel</span><span><i style="background:#2b8cff"></i>Stream</span><span><i style="background:#29c4a9"></i>Wetland</span><span><i style="background:#c2185b"></i>FEMA high-risk flood</span></div>
+  <p class="status" id="status" role="status">Tap anywhere on the map to pull up that parcel.</p>
+
+<style>
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-top:14px}
+.card h2{font-size:24px;margin-bottom:10px}
+.addr{margin-top:16px}.addr h2{font-size:30px;text-wrap:balance}.addr .sub{color:var(--mute);font-size:14px;margin-top:4px}
+.snap{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:14px}
+.snap div{border-radius:12px;padding:12px;color:#fff;background:#4a5550}
+.snap b{display:block;font-family:"Barlow Condensed",sans-serif;font-size:22px;line-height:1.05}
+.snap span{font-size:13px;opacity:.95}
+.s-good{background:#137a3e!important}.s-ok{background:#a36400!important}.s-bad{background:#b3261e!important}
+.row{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}.row .l{color:var(--mute)}.row .r{text-align:right;font-weight:500}
+.note{font-size:13px;color:var(--mute);margin-top:10px}
+.err{color:var(--bad)}.skel{color:var(--mute)}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:8px 6px;border-top:1px solid var(--line);vertical-align:top}th{color:var(--mute);font-weight:500;border-top:0}
+td.n{text-align:right;white-space:nowrap}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:13px;white-space:nowrap;color:#fff}
+.p-good{background:var(--good)}.p-ok{background:var(--ok)}.p-bad{background:var(--bad)}.p-na{background:var(--mute)}
+.links{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:99px;border:1.5px solid var(--line);text-decoration:none;color:var(--ink);background:var(--card);font-weight:500;cursor:pointer}
+.check{list-style:none;padding:0;margin:0}.check li{padding:10px 0 10px 30px;border-top:1px solid var(--line);position:relative}.check li:first-child{border-top:0}
+.check li::before{content:"";position:absolute;left:2px;top:13px;width:16px;height:16px;border-radius:4px;border:2px solid var(--mute)}
+.check li.flag::before{border-color:var(--tape);background:var(--tape)}
+.check b{display:block}.check span{color:var(--mute);font-size:14px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-top:1px solid var(--line)}.stack td{border:0;padding:2px 0}}
+</style>
+  <div id="out"></div>
+
+<style>
+.item{border-top:1px solid var(--line);padding:12px 0;display:grid;gap:8px}.item:first-of-type{border-top:0}
+.item .top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.item .t{font-weight:600;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line)}
+.item .meta{font-size:14px;color:var(--mute)}
+.item .ed{display:grid;grid-template-columns:120px minmax(0,1fr);gap:8px}
+.item input,.item textarea,.pl-add input{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.pl-add{display:grid;grid-template-columns:140px minmax(0,1fr) auto;gap:8px;margin-top:10px}
+.x{background:none;border:0;color:var(--mute);min-width:44px;min-height:44px;cursor:pointer;font-size:20px}
+@media(max-width:520px){.item .ed,.pl-add{grid-template-columns:minmax(0,1fr)}}
+</style>
+  <section class="card"><h2>Find land for sale</h2>
+    <p class="skel" style="margin:0 0 10px">Listing sites, already pointed at the area. Set the minimum acreage filter on the site.</p>
+    <div class="links">
+      <a class="chip" target="_blank" rel="noopener" href="https://www.landwatch.com/north-carolina-land-for-sale/morganton/for-sale">LandWatch: Morganton</a>
+      <a class="chip" target="_blank" rel="noopener" href="https://www.landwatch.com/north-carolina-land-for-sale/marion/for-sale">LandWatch: Marion</a>
+      <a class="chip" target="_blank" rel="noopener" href="https://www.land.com/Morganton-NC/all-land/">Land.com: Morganton</a>
+      <a class="chip" target="_blank" rel="noopener" href="https://www.landsearch.com/vacant/marion-nc">LandSearch: Marion</a>
+      <a class="chip" target="_blank" rel="noopener" href="https://www.redfin.com/city/11321/NC/Morganton/land">Redfin: Morganton land</a>
+    </div></section>
+  <section class="card" id="places"></section>
+  <section class="card" id="saved"></section>
+  <p class="note">Data: NC OneMap parcels, USDA-NRCS soils (Soil Data Access), USGS elevation and streams (NHD), US Fish &amp; Wildlife wetlands (NWI), FEMA flood (NFHL), FCC broadband via Esri Living Atlas, Esri places, OSRM routing. Screening only: confirm septic with the county health department and boundaries with a survey.</p>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const NCP='https://services.nconemap.gov/secure/rest/services/NC1Map_Parcels/FeatureServer/1';
+const GEO='https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer';
+const NFHL='https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer';
+const NWI='https://fwspublicservices.wim.usgs.gov/wetlandsmapservice/rest/services/Wetlands/MapServer/0';
+const NHD='https://hydro.nationalmap.gov/arcgis/rest/services/nhd/MapServer/6';
+const BDC='https://services8.arcgis.com/peDZJliSvYims39Q/arcgis/rest/services/FCC_Broadband_Data_Collection_December_2024_View/FeatureServer';
+const SDA='https://SDMDataAccess.sc.egov.usda.gov/Tabular/post.rest';
+const FORM={'Content-Type':'application/x-www-form-urlencoded'};
+const qs=o=>new URLSearchParams(o).toString();
+let current=null,seq=0;
+
+async function getJSON(url,opt={},ms=30000){
+  const ac=new AbortController();const t=setTimeout(()=>ac.abort(),ms);
+  try{const r=await fetch(url,{...opt,signal:ac.signal});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();if(j&&j.error)throw new Error(j.error.message||'service error');return j}
+  catch(e){if(e.name==='AbortError')throw new Error('timed out');throw e}
+  finally{clearTimeout(t)}
+}
+const retry=async f=>{try{return await f()}catch(e){await new Promise(r=>setTimeout(r,1500));return f()}};
+function polyQuery(base,rings,o){
+  return getJSON(base+'/query',{method:'POST',headers:FORM,body:qs({f:'json',geometry:JSON.stringify({rings,spatialReference:{wkid:4326}}),geometryType:'esriGeometryPolygon',inSR:'4326',outSR:'4326',spatialRel:'esriSpatialRelIntersects',returnGeometry:'false',...o})});
+}
+function miles(a,b,c,d){const R=3958.8,r=x=>x*Math.PI/180;const h=Math.sin(r(c-a)/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(r(d-b)/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+const money=n=>n?'$'+Math.round(n).toLocaleString():'—';
+function status(t){$('#status').textContent=t||''}
+
+/* ---------- map ---------- */
+const map=L.map('map',{zoomControl:true}).setView([35.72,-81.85],10);
+const img=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Esri, Maxar'}).addTo(map);
+const labels=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',{maxZoom:19}).addTo(map);
+const topo=L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}',{maxZoom:16,attribution:'USGS'});
+const over=L.layerGroup().addTo(map);
+function base(which){const t=which==='topo';if(t){map.removeLayer(img);map.removeLayer(labels);topo.addTo(map)}else{map.removeLayer(topo);img.addTo(map);labels.addTo(map)}$('#bImg').setAttribute('aria-pressed',!t);$('#bTopo').setAttribute('aria-pressed',t)}
+$('#bImg').onclick=()=>base('img');$('#bTopo').onclick=()=>base('topo');
+const ll=r=>r.map(p=>[p[1],p[0]]);
+map.on('click',e=>byPoint(e.latlng.lat,e.latlng.lng,'Map tap'));
+
+/* ---------- finding a parcel ---------- */
+async function parcelAt(lat,lon){
+  const j=await getJSON(NCP+'/query?'+qs({f:'json',geometry:`${lon},${lat}`,geometryType:'esriGeometryPoint',inSR:'4326',outSR:'4326',spatialRel:'esriSpatialRelIntersects',outFields:'*',returnGeometry:'true',geometryPrecision:6}));
+  return j.features&&j.features[0];
+}
+async function byPoint(lat,lon,label){
+  status('Finding the parcel here…');$('#matches').innerHTML='';
+  try{const f=await parcelAt(lat,lon);if(!f){status('No NC parcel at that spot. Parcel data covers North Carolina only.');return}run(f,label)}
+  catch(e){status('Parcel lookup failed: '+e.message)}
+}
+async function geocode(text){
+  const j=await getJSON(GEO+'/findAddressCandidates?'+qs({f:'json',singleLine:text,maxLocations:5,countryCode:'USA'}));
+  return (j.candidates||[]).filter(c=>c.score>=75).map(c=>({label:c.address,lat:c.location.y,lon:c.location.x}));
+}
+$('#f').addEventListener('submit',async e=>{
+  e.preventDefault();const t=$('#q').value.trim();if(!t)return;$('#matches').innerHTML='';
+  const pin=t.replace(/[\s.-]/g,'');
+  if(/^[0-9A-Za-z]{6,}$/.test(pin)&&/\d{5}/.test(pin)&&!/\s[a-z]{2,}/i.test(t)){
+    status('Looking up parcel number…');
+    try{
+      const j=await getJSON(NCP+'/query?'+qs({f:'json',where:`parno='${t.replace(/'/g,'')}' OR parno='${pin.replace(/'/g,'')}' OR altparno='${t.replace(/'/g,'')}'`,outSR:'4326',outFields:'*',returnGeometry:'true',geometryPrecision:6,resultRecordCount:10}));
+      const fs=j.features||[];
+      if(!fs.length){status('No parcel with that number. Try the address, or tap it on the map.');return}
+      if(fs.length===1){run(fs[0],'Parcel '+t);return}
+      status('That number exists in more than one county. Pick one:');
+      $('#matches').innerHTML=fs.map((f,i)=>`<button type="button" data-i="${i}">${esc(f.attributes.cntyname)} County · ${esc(f.attributes.siteadd||'no site address')} · ${esc(f.attributes.gisacres)} ac</button>`).join('');
+      $('#matches').onclick=ev=>{const b=ev.target.closest('button');if(b){$('#matches').innerHTML='';run(fs[+b.dataset.i],'Parcel '+t)}};
+    }catch(err){status('Parcel search failed: '+err.message)}
+    return;
+  }
+  status('Finding that address…');
+  try{
+    const list=await geocode(t);
+    if(!list.length){status('Couldn\'t find that address. Vacant land often has no address: try the parcel number or tap the map.');return}
+    if(list.length===1){byPoint(list[0].lat,list[0].lon,list[0].label);return}
+    status('Which one?');
+    $('#matches').innerHTML=list.map((m,i)=>`<button type="button" data-i="${i}">${esc(m.label)}</button>`).join('');
+    $('#matches').onclick=ev=>{const b=ev.target.closest('button');if(b){$('#matches').innerHTML='';byPoint(list[+b.dataset.i].lat,list[+b.dataset.i].lon,list[+b.dataset.i].label)}};
+  }catch(err){status('Address search failed: '+err.message)}
+});
+$('#here').addEventListener('click',()=>{
+  if(!navigator.geolocation){status('Location isn\'t available in this browser.');return}
+  status('Getting your location…');
+  navigator.geolocation.getCurrentPosition(p=>{map.setView([p.coords.latitude,p.coords.longitude],16);byPoint(p.coords.latitude,p.coords.longitude,'My location')},err=>status('Couldn\'t get location: '+err.message),{enableHighAccuracy:true,timeout:15000});
+});
+
+/* ---------- geometry helpers ---------- */
+function bbox(rings){let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const r of rings)for(const[x,y]of r){a=Math.min(a,x);b=Math.min(b,y);c=Math.max(c,x);d=Math.max(d,y)}return[a,b,c,d]}
+function inside(x,y,rings){let c=false;for(const r of rings)for(let i=0,j=r.length-1;i<r.length;j=i++){const[xi,yi]=r[i],[xj,yj]=r[j];if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)c=!c}return c}
+function centroid(rings){const[a,b,c,d]=bbox(rings);let x=(a+c)/2,y=(b+d)/2;if(inside(x,y,rings))return[x,y];for(let i=1;i<12;i++)for(let j=1;j<12;j++){const px=a+(c-a)*i/12,py=b+(d-b)*j/12;if(inside(px,py,rings))return[px,py]}return[x,y]}
+
+/* ---------- run ---------- */
+function shell(a,label){
+  const acres=a.gisacres?(+a.gisacres).toFixed(2):'—';
+  $('#out').innerHTML=`
+  <div class="addr"><h2>${esc(a.siteadd||label||'Parcel '+a.parno)}</h2><div class="sub">${esc(a.cntyname||'')} County · Parcel ${esc(a.parno)} · ${esc(acres)} acres (GIS)</div></div>
+  <div class="snap" id="snap">
+    <div id="sSep"><span>Septic soils</span><b>Checking…</b></div><div id="sSlope"><span>Slope</span><b>Checking…</b></div>
+    <div id="sFlood"><span>Flood</span><b>Checking…</b></div><div id="sWet"><span>Streams &amp; wetlands</span><b>Checking…</b></div>
+    <div id="sNet"><span>Internet</span><b>Checking…</b></div></div>
+  <section class="card"><h2>Parcel</h2><div id="par"></div></section>
+  <section class="card"><h2>Soils &amp; septic</h2><div id="soil" class="skel">Asking USDA for the soil map… (can take 10–20 seconds)</div></section>
+  <section class="card"><h2>Terrain</h2><div id="terr" class="skel">Sampling elevations across the tract…</div></section>
+  <section class="card"><h2>Water: flood, streams, wetlands</h2><div id="water" class="skel">Loading…</div></section>
+  <section class="card"><h2>Internet</h2><div id="net" class="skel">Loading…</div></section>
+  <section class="card"><h2>Drive times</h2><div id="drive" class="skel">Loading…</div></section>
+  <section class="card"><h2>Nearby</h2><div id="near" class="skel">Loading…</div></section>
+  <section class="card"><h2>Before you buy</h2><ul class="check" id="check"></ul></section>
+  <section class="card"><h2>More</h2><div class="links" id="links"></div>
+    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="save" type="button">Save this tract</button><button class="chip" id="copy" type="button">Copy summary</button></div></section>`;
+}
+function snap(id,cls,big,small){const el=$('#'+id);if(!el)return;el.className=cls?'s-'+cls:'';el.innerHTML=`<span>${esc(el.querySelector('span').textContent)}</span><b>${esc(big)}</b>${small?`<span>${esc(small)}</span>`:''}`}
+
+async function run(f,label){
+  const my=++seq;const a=f.attributes,rings=f.geometry.rings;
+  const[cx,cy]=centroid(rings);
+  current={label:a.siteadd||label||'Parcel '+a.parno,parno:a.parno,county:a.cntyname,acres:a.gisacres?(+a.gisacres).toFixed(2):'',lat:cy,lon:cx,flags:{}};
+  status('');$('#matches').innerHTML='';
+  over.clearLayers();
+  const poly=L.polygon(rings.map(ll),{color:'#ff6a13',weight:3,fillOpacity:.08}).addTo(over);
+  map.fitBounds(poly.getBounds(),{padding:[20,20],maxZoom:18});
+  shell(a,label);parcelCard(a);links(a,cx,cy);
+  const live=()=>my===seq;
+  await Promise.allSettled([soils(rings,live),terrain(rings,live),water(rings,live),internet(cx,cy,live),drive(cx,cy,live),nearby(cx,cy,live)]);
+  if(live())checklist(a);
+}
+
+function parcelCard(a){
+  const sale=a.saledatetx||(a.saledate?new Date(a.saledate).toLocaleDateString('en-US',{timeZone:'UTC'}):'');
+  const puv=+a.presentval>0;current.flags.puv=puv;
+  const R=[['Owner',a.ownname],['Acres (GIS)',a.gisacres?(+a.gisacres).toFixed(2):''],['Tax value',money(a.parval)],['Land / building',money(a.landval)+' / '+money(a.improvval)],
+    ['Present-use value',puv?money(a.presentval)+' (enrolled)':''],['Use',a.parusedesc],['Structures',a.structno>0?a.structno+(a.structyear>0?' (built '+a.structyear+')':''):'None listed'],
+    ['Subdivision',a.subdivisio],['Last sale',sale],['Deed reference',a.sourceref],['Legal description',a.legdecfull],['Mailing address',[a.mailadd,a.mcity,a.mstate].filter(Boolean).join(', ')]].filter(r=>r[1]);
+  $('#par').innerHTML=R.map(([l,v])=>`<div class="row"><span class="l">${esc(l)}</span><span class="r">${esc(v)}</span></div>`).join('')+
+    (puv?`<p class="note" style="color:var(--ok)">This tract is taxed at present-use (farm/forest) value. If the use changes, NC charges rollback taxes for the past 3 years plus interest. Ask who pays them at closing.</p>`:'');
+}
+
+/* ---------- soils ---------- */
+async function soils(rings,live){
+  const box=$('#soil');
+  const wkt='POLYGON('+rings.map(r=>'('+r.map(p=>p[0].toFixed(6)+' '+p[1].toFixed(6)).join(',')+')').join(',')+')';
+  const G=`geometry::STGeomFromText('${wkt}',4326).MakeValid()`;
+  const q=`SELECT a.mukey, mu.muname, a.share, c.compname, c.slope_l, c.slope_h, s.interphrc AS septic, d.interphrc AS dwell, h.drclassdcd
+FROM (SELECT p.mukey, SUM(p.mupolygongeo.STIntersection(${G}).STArea()) / ${G}.STArea() * 100 AS share FROM mupolygon p WHERE p.mupolygongeo.STIntersects(${G})=1 GROUP BY p.mukey) a
+INNER JOIN mapunit mu ON mu.mukey=a.mukey
+OUTER APPLY (SELECT TOP 1 cokey, compname, slope_l, slope_h FROM component WHERE mukey=a.mukey ORDER BY comppct_r DESC) c
+LEFT JOIN cointerp s ON s.cokey=c.cokey AND s.mrulename='ENG - Septic Tank Absorption Fields' AND s.ruledepth=0
+LEFT JOIN cointerp d ON d.cokey=c.cokey AND d.mrulename LIKE 'ENG - Dwellings W%O Basements' AND d.ruledepth=0
+LEFT JOIN muaggatt h ON h.mukey=a.mukey ORDER BY a.share DESC`;
+  try{
+    const j=await retry(()=>getJSON(SDA,{method:'POST',headers:FORM,body:'query='+encodeURIComponent(q)+'&format=JSON%2BCOLUMNNAME'},45000));
+    if(!live())return;
+    const t=j.Table||[];const rows=t.slice(1).map(r=>Object.fromEntries(t[0].map((k,i)=>[k,r[i]]))).filter(r=>+r.share>=0.5);
+    if(!rows.length)throw new Error('no soil data returned');
+    const pc=r=>r==='Not limited'?'p-good':r==='Somewhat limited'?'p-ok':r==='Very limited'?'p-bad':'p-na';
+    const share=k=>rows.filter(r=>r.septic===k).reduce((s,r)=>s+ +r.share,0);
+    const vl=share('Very limited'),sl=share('Somewhat limited'),nl=share('Not limited');
+    const better=sl+nl;current.flags.septic=better<15?'bad':better<50?'ok':'good';
+    current.septic=better<15?'Mostly very limited':Math.round(better)+'% better soils';
+    snap('sSep',current.flags.septic,better<15?'Hard':better<50?'Mixed':'Promising',`${Math.round(better)}% of tract not "very limited"`);
+    box.className='';
+    box.innerHTML=`<table class="stack"><thead><tr><th>Soil</th><th>Share</th><th>Septic</th><th>House site</th></tr></thead><tbody>${rows.map(r=>`<tr><td><b>${esc(r.muname)}</b><br><span style="color:var(--mute)">${esc(r.drclassdcd||'')}</span></td><td class="n">${Math.round(+r.share)}%</td><td><span class="pill ${pc(r.septic)}">${esc(r.septic||'Not rated')}</span></td><td><span class="pill ${pc(r.dwell)}">${esc(r.dwell||'Not rated')}</span></td></tr>`).join('')}</tbody></table>
+    <p class="note">USDA ratings for a conventional septic field and a house without a basement. They're conservative: in the NC foothills most land rates "very limited" because of slope or clay, and many of those sites still get a permit, sometimes for an alternative system. The county health department's soil evaluation is what decides.</p>`;
+  }catch(e){if(!live())return;snap('sSep','','Unknown','USDA didn\'t answer');box.innerHTML=`<p class="err">Soil lookup failed (${esc(e.message)}). USDA's soil server is sometimes slow; check again, or use Web Soil Survey below.</p>`}
+}
+
+/* ---------- terrain ---------- */
+async function terrain(rings,live){
+  const box=$('#terr');const[a,b,c,d]=bbox(rings);
+  const n=7,pts=[];
+  for(let i=0;i<n;i++)for(let j=0;j<n;j++){const x=a+(c-a)*(i+.5)/n,y=b+(d-b)*(j+.5)/n;if(inside(x,y,rings))pts.push({i,j,x,y})}
+  if(pts.length<4){const[x,y]=centroid(rings);pts.push({i:0,j:0,x,y})}
+  try{
+    const q=[...pts];const work=async()=>{while(q.length){const p=q.shift();try{const e=await getJSON('https://epqs.nationalmap.gov/v1/json?'+qs({x:p.x,y:p.y,wkid:4326,units:'Feet',includeDate:'false'}),{},20000);const v=parseFloat(e.value);if(isFinite(v)&&v>-1000)p.z=v}catch(err){}}};
+    await Promise.all(Array.from({length:6},work));
+    if(!live())return;
+    const ok=pts.filter(p=>p.z!=null);if(ok.length<2)throw new Error('elevation service didn\'t answer');
+    const zs=ok.map(p=>p.z),lo=Math.min(...zs),hi=Math.max(...zs);
+    const key=new Map(ok.map(p=>[p.i+','+p.j,p]));const sl=[];
+    for(const p of ok)for(const[di,dj]of[[1,0],[0,1]]){const q2=key.get((p.i+di)+','+(p.j+dj));if(!q2)continue;const dist=miles(p.y,p.x,q2.y,q2.x)*5280;if(dist>5)sl.push(Math.abs(q2.z-p.z)/dist*100)}
+    sl.sort((x,y)=>x-y);const med=sl.length?sl[Math.floor(sl.length/2)]:0,flat=sl.length?Math.round(100*sl.filter(s=>s<15).length/sl.length):0,steep=sl.length?Math.round(100*sl.filter(s=>s>=25).length/sl.length):0;
+    current.flags.slope=med<12?'good':med<25?'ok':'bad';current.slope=Math.round(med)+'% typical';
+    snap('sSlope',current.flags.slope,med<12?'Gentle':med<25?'Moderate':'Steep',`~${Math.round(med)}% typical slope`);
+    box.className='';
+    box.innerHTML=`<div class="row"><span class="l">Elevation range</span><span class="r">${Math.round(lo).toLocaleString()}–${Math.round(hi).toLocaleString()} ft</span></div>
+      <div class="row"><span class="l">Relief across tract</span><span class="r">${Math.round(hi-lo)} ft</span></div>
+      <div class="row"><span class="l">Typical slope</span><span class="r">${Math.round(med)}%</span></div>
+      <div class="row"><span class="l">Share under 15% (easier to build)</span><span class="r">${flat}%</span></div>
+      <div class="row"><span class="l">Share 25% or steeper</span><span class="r">${steep}%</span></div>
+      <p class="note">Estimated from ${ok.length} USGS elevation samples on a grid across the tract. Switch the map to Topo to see the contours. Driveways over about 12–15% get hard for trucks and fire apparatus; house sites over 25% usually mean extra engineering cost.</p>`;
+  }catch(e){if(!live())return;snap('sSlope','','Unknown','');box.innerHTML=`<p class="err">Terrain lookup failed: ${esc(e.message)}</p>`}
+}
+
+/* ---------- water ---------- */
+async function water(rings,live){
+  const box=$('#water');const res={};
+  const geo={returnGeometry:'true',geometryPrecision:'6',maxAllowableOffset:'0.00002'};
+  await Promise.all([
+    retry(()=>polyQuery(NFHL+'/28',rings,{outFields:'FLD_ZONE,ZONE_SUBTY,SFHA_TF',...geo})).then(j=>res.fl=j).catch(e=>res.flErr=e.message),
+    retry(()=>polyQuery(NFHL+'/3',rings,{outFields:'FIRM_PAN,EFF_DATE'})).then(j=>res.pan=j).catch(()=>{}),
+    retry(()=>polyQuery(NHD,rings,{outFields:'gnis_name,fcode',...geo})).then(j=>res.st=j).catch(e=>res.stErr=e.message),
+    retry(()=>polyQuery(NWI,rings,{outFields:'WETLAND_TYPE,ATTRIBUTE',...geo})).then(j=>res.wt=j).catch(e=>res.wtErr=e.message)
+  ]);
+  if(!live())return;
+  const feats=j=>(j&&j.features)||[];
+  const sf=feats(res.fl).filter(f=>f.attributes.SFHA_TF==='T');
+  sf.forEach(f=>f.geometry&&L.polygon(f.geometry.rings.map(ll),{color:'#c2185b',weight:1.5,fillOpacity:.25}).addTo(over));
+  const st=feats(res.st).filter(f=>[46000,46003,46006,46007,55800,33600,33601,33603].includes(f.attributes.fcode));
+  st.forEach(f=>f.geometry&&f.geometry.paths&&f.geometry.paths.forEach(p=>L.polyline(ll(p),{color:'#2b8cff',weight:3}).addTo(over)));
+  const wt=feats(res.wt);
+  wt.forEach(f=>f.geometry&&L.polygon(f.geometry.rings.map(ll),{color:'#29c4a9',weight:1.5,fillOpacity:.3}).addTo(over));
+  const zones=[...new Set(feats(res.fl).map(f=>f.attributes.FLD_ZONE+(f.attributes.ZONE_SUBTY&&f.attributes.ZONE_SUBTY.includes('FLOODWAY')?' floodway':'')))];
+  const pan=[...new Set(feats(res.pan).map(f=>f.attributes.FIRM_PAN))];
+  const kind=c=>c===46006?'perennial':c===46003?'intermittent':c===46007?'ephemeral':c===55800?'through a pond/lake':c>=33600&&c<33700?'canal/ditch':'stream';
+  const names=[...new Set(st.map(f=>(f.attributes.gnis_name||'Unnamed')+' ('+kind(f.attributes.fcode)+')'))];
+  const wtypes=[...new Set(wt.map(f=>f.attributes.WETLAND_TYPE))];
+  current.flags.flood=res.flErr?'':sf.length?'bad':'good';current.flood=res.flErr?'?':sf.length?'Part in high-risk zone':'Zone '+(zones.join(', ')||'unmapped');
+  snap('sFlood',current.flags.flood,res.flErr?'Unknown':sf.length?'Partly in':'Clear',res.flErr?'FEMA didn\'t answer':sf.length?'High-risk zone on tract':'Zone '+(zones.join(', ')||'not mapped'));
+  const wetBad=wtypes.some(t=>!/Riverine|Lake|Pond/.test(t||''));
+  current.flags.water=wetBad?'ok':(st.length||wt.length)?'ok':'good';current.water=[st.length?'stream':'',wt.length?'wetland':''].filter(Boolean).join(' + ')||'none mapped';
+  snap('sWet',current.flags.water,st.length||wt.length?(st.length?'Stream':'Wetland')+(st.length&&wt.length?' + wetland':''):'None mapped',st.length?names.length+' mapped on tract':wt.length?wtypes.join(', '):'');
+  box.className='';
+  box.innerHTML=`<div class="row"><span class="l">FEMA flood zones on tract</span><span class="r">${res.flErr?'<span class="err">FEMA didn\'t answer</span>':esc(zones.join(', ')||'Not mapped')}</span></div>
+    ${sf.length?`<div class="row"><span class="l">High-risk (SFHA)</span><span class="r" style="color:var(--bad)">Yes, shown in pink on the map</span></div>`:''}
+    <div class="row"><span class="l">FIRM panel(s)</span><span class="r">${esc(pan.join(', ')||'—')}</span></div>
+    <div class="row"><span class="l">Streams (USGS)</span><span class="r">${res.stErr?'<span class="err">lookup failed</span>':esc(names.join(', ')||'None mapped')}</span></div>
+    <div class="row"><span class="l">Wetlands (USFWS)</span><span class="r">${res.wtErr?'<span class="err">lookup failed</span>':esc(wtypes.join(', ')||'None mapped')}</span></div>
+    <p class="note">A stream is a plus for the land but can mean a culvert or bridge permit for the driveway, setbacks for the septic field and well, and sometimes stream buffer rules. Mapped wetlands need a real delineation before you plan around them.</p>`;
+}
+
+/* ---------- internet ---------- */
+async function internet(lon,lat,live){
+  const box=$('#net');
+  try{
+    const b=await getJSON(BDC+'/4/query?'+qs({f:'json',geometry:`${lon},${lat}`,geometryType:'esriGeometryPoint',inSR:'4326',spatialRel:'esriSpatialRelIntersects',outFields:'*',returnGeometry:'false'}));
+    const blk=b.features&&b.features[0]&&b.features[0].attributes;if(!blk)throw new Error('no census block');
+    const t=await getJSON(BDC+'/7/query?'+qs({f:'json',where:`GEOID='${String(blk.GEOID).replace(/'/g,'')}'`,outFields:'ProviderName,Technology,ServedBSLs,TotalBSLs',returnGeometry:'false'}));
+    if(!live())return;
+    const rows=(t.features||[]).map(f=>f.attributes).filter(r=>r.Technology!==60&&r.Technology!==61&&r.ServedBSLs>0);
+    const T={10:'DSL',40:'Cable',50:'Fiber',70:'Fixed wireless',71:'Fixed wireless',72:'Fixed wireless',0:'Other'};
+    const has=c=>rows.some(r=>r.Technology===c);
+    const v=has(50)?['good','Fiber nearby']:has(40)?['good','Cable nearby']:rows.length?['ok','Fixed wireless']:['bad','Satellite only'];
+    current.flags.net=v[0];current.internet=v[1];snap('sNet',v[0],v[1],'in this census block');
+    const prov=[...new Map(rows.map(r=>[r.ProviderName+T[r.Technology],r])).values()];
+    box.className='';
+    box.innerHTML=(prov.length?prov.map(r=>`<div class="row"><span class="l">${esc(r.ProviderName)}</span><span class="r">${esc(T[r.Technology]||'Other')} · 100/20+ at ${r.ServedBSLs} of ${r.TotalBSLs||blk.TotalBSLs} homes</span></div>`).join(''):'<p>No wired or fixed-wireless provider reports 100/20 Mbps in this census block. Starlink is the likely option.</p>')+
+    `<p class="note">For vacant land, these are the providers serving homes in the same census block. Ask the provider what it costs to extend service to a new house; long driveways can mean a construction charge.</p>
+    <a class="btn" target="_blank" rel="noopener" href="https://broadbandmap.fcc.gov/location-summary/fixed?zoom=16&vlon=${lon.toFixed(6)}&vlat=${lat.toFixed(6)}&br=r&speed=100_20&tech=1_2_3_6_7">See nearby homes on the FCC map</a>`;
+  }catch(e){if(!live())return;snap('sNet','','Unknown','');box.innerHTML=`<p class="err">Internet lookup failed: ${esc(e.message)}</p>`}
+}
+
+/* ---------- drive times (shared with House Check) ---------- */
+const PKEY='house-check-places-v1';
+function loadPlaces(){try{return JSON.parse(localStorage.getItem(PKEY))||[]}catch(e){return []}}
+function storePlaces(l){try{localStorage.setItem(PKEY,JSON.stringify(l))}catch(e){}}
+const fmtMin=s=>{const m=Math.round(s/60);return m<60?m+' min':Math.floor(m/60)+' hr '+(m%60)+' min'};
+async function drive(lon,lat,live){
+  const box=$('#drive');if(!box)return;const pl=loadPlaces();
+  if(!pl.length){box.className='';box.innerHTML='<p>Add places like work or family under My places (below) to see drive times.</p>';return}
+  try{
+    const j=await getJSON(`https://router.project-osrm.org/table/v1/driving/${[`${lon},${lat}`,...pl.map(x=>`${x.lon},${x.lat}`)].join(';')}?sources=0&annotations=duration,distance`);
+    if(!live())return;if(j.code!=='Ok')throw new Error(j.code);
+    const du=j.durations[0],di=j.distances[0];
+    current.drives=pl.map((x,i)=>du[i+1]!=null?x.name+' '+fmtMin(du[i+1]):'').filter(Boolean).join(', ');
+    box.className='';
+    box.innerHTML=pl.map((x,i)=>`<div class="row"><span class="l">${esc(x.name)}</span><span class="r">${du[i+1]==null?'No route':`<a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&origin=${lat},${lon}&destination=${x.lat},${x.lon}&travelmode=driving">${fmtMin(du[i+1])} · ${(di[i+1]/1609.34).toFixed(1)} mi</a>`}</span></div>`).join('')+'<p class="note">From the nearest road to the tract, with no traffic. Tap a time for Google Maps.</p>';
+  }catch(e){if(!live())return;box.innerHTML=`<p class="err">Drive time lookup failed (${esc(e.message)}).</p>`}
+}
+function renderPlaces(){
+  const pl=loadPlaces();const s=$('#places');
+  s.innerHTML=`<h2>My places</h2><p class="skel" style="margin:0 0 6px">Shared with House Check. Every tract shows drive times to these.</p>`+
+    pl.map((x,i)=>`<div class="item" data-i="${i}"><div class="top"><div><div style="font-weight:600">${esc(x.name)}</div><div class="meta">${esc(x.label)}</div></div><button class="x" data-act="delp" aria-label="Remove ${esc(x.name)}">×</button></div></div>`).join('')+
+    `<form class="pl-add" id="pladd"><input id="plname" placeholder="Name (Work)" aria-label="Place name"><input id="pladdr" placeholder="Address" aria-label="Place address"><button class="btn" type="submit">Add</button></form><p class="note" id="plmsg"></p>`;
+  $('#pladd').onsubmit=async e=>{e.preventDefault();const name=$('#plname').value.trim(),addr=$('#pladdr').value.trim();if(!name||!addr){$('#plmsg').textContent='Enter a name and an address.';return}
+    $('#plmsg').textContent='Finding that address…';
+    try{const g=await geocode(addr);if(!g.length){$('#plmsg').textContent='Couldn\'t find that address.';return}const l=loadPlaces();l.push({name,label:g[0].label,lat:g[0].lat,lon:g[0].lon});storePlaces(l);renderPlaces();if(current)drive(current.lon,current.lat,()=>true)}catch(err){$('#plmsg').textContent='Address search failed: '+err.message}};
+}
+$('#places').addEventListener('click',e=>{const b=e.target.closest('[data-act="delp"]');if(!b)return;const l=loadPlaces();l.splice(+b.closest('.item').dataset.i,1);storePlaces(l);renderPlaces();if(current)drive(current.lon,current.lat,()=>true)});
+
+/* ---------- nearby ---------- */
+async function nearby(lon,lat,live){
+  const box=$('#near');
+  const cats=[['Fire station','Fire Station'],['Grocery store','Grocery'],['Hospital','Hospital',/hospital|medical center|regional med/i,/clinic|ob.?gyn|urgent|dental|veterin|animal|pediatric|physician|practice|imaging|rehab/i],['School','School',/school|academy|elementary|middle|high|primary|charter/i,/driving|beauty|dance|martial|ymca|daycare|day care|preschool|child care|music|swim|bible|cosmetology/i]];
+  const out=await Promise.all(cats.map(async([label,cat,need,skip])=>{
+    try{const j=await getJSON(GEO+'/findAddressCandidates?'+qs({f:'json',category:cat,location:`${lon},${lat}`,maxLocations:need?40:10,outFields:'PlaceName'}));
+      let best=null;for(const c of j.candidates||[]){const n=(c.attributes&&c.attributes.PlaceName)||c.address||'';if(need&&(!need.test(n)||skip.test(n)))continue;const d=miles(lat,lon,c.location.y,c.location.x);if(d<=40&&(!best||d<best.d))best={d,n}}return{label,best}}
+    catch(e){return{label,err:true}}}));
+  if(!live())return;
+  const fire=out[0].best;current.fire=fire?fire.d.toFixed(1)+' mi':'';current.flags.fire=fire&&fire.d>5?'ok':'good';
+  box.className='';
+  box.innerHTML=out.map(o=>`<div class="row"><span class="l">${esc(o.label)}</span><span class="r">${o.best?esc(o.best.n)+' · '+o.best.d.toFixed(1)+' mi':o.err?'Lookup failed':'None within 40 mi'}</span></div>`).join('')+
+    `<p class="note">Straight-line distance.${fire&&fire.d>5?' The nearest fire station is more than 5 miles away, which can raise homeowners insurance (ask an agent for the fire protection class).':''}</p>`;
+}
+
+/* ---------- checklist ---------- */
+function checklist(a){
+  const F=current.flags;
+  const items=[
+    [F.septic!=='good','Septic: get a soil evaluation before you close','Apply to the county health department for an improvement permit (or make the contract contingent on one). It decides whether and where a septic system can go.'],
+    [true,'Water: plan for a well','Most rural tracts here have no public water. Ask neighbors about well depth; budget for drilling and a pump.'],
+    [true,'Legal access','Confirm deeded access to a public road. If access is a private road or easement, get the recorded easement and any road maintenance agreement.'],
+    [F.slope==='bad'||F.slope==='ok','Driveway and house site','Walk the route for a driveway and a level house pad. Steep grades add grading and retaining costs. An NCDOT driveway permit is needed to connect to a state road.'],
+    [F.flood==='bad'||F.water!=='good','Flood, streams and wetlands','Keep the house, septic field and well out of the flood zone and wetlands. A stream crossing can need a permit.'],
+    [true,'Power','Find out which utility serves the road (Duke Energy or a co-op) and get a quote for running a line to your house site.'],
+    [F.net!=='good','Internet','Ask providers for a quote to serve a new house at this spot, not just the road.'],
+    [true,'Zoning, covenants and watershed rules','Call county planning: minimum lot size, setbacks, manufactured-home rules and water-supply watershed limits. Read any subdivision restrictions.'],
+    [F.puv,'Present-use value rollback','This tract has deferred taxes; agree in the contract who pays the rollback.'],
+    [true,'Survey and title','Get a current boundary survey and a title search (easements, rights-of-way, mineral or timber rights, cemeteries).'],
+    [F.fire==='ok','Insurance','Ask an agent for the fire protection rating and a quote before you buy.']
+  ];
+  $('#check').innerHTML=items.map(([flag,t,s])=>`<li class="${flag?'flag':''}"><b>${esc(t)}</b><span>${esc(s)}</span></li>`).join('')+'';
+  $('#check').insertAdjacentHTML('afterend','<p class="note">Orange boxes are items this tract\'s data says to look at closely.</p>');
+}
+
+/* ---------- links, save ---------- */
+function links(a,lon,lat){
+  const L2=[['Web Soil Survey','https://websoilsurvey.nrcs.usda.gov/app/WebSoilSurvey.aspx'],['FEMA flood map',`https://msc.fema.gov/portal/search?AddressQuery=${lat.toFixed(6)},${lon.toFixed(6)}`],['Google Maps',`https://www.google.com/maps/search/?api=1&query=${lat},${lon}`],['Street View',`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lon}`],['NC OneMap viewer',`https://www.nconemap.gov/`]];
+  $('#links').innerHTML=L2.map(([t,u])=>`<a class="chip" target="_blank" rel="noopener" href="${esc(u)}">${esc(t)}</a>`).join('');
+  $('#save').onclick=saveCurrent;
+  $('#copy').onclick=()=>navigator.clipboard.writeText(summary(current)).then(()=>$('#copy').textContent='Copied',()=>$('#copy').textContent='Copy blocked');
+}
+const KEY='land-check-saved-v1';
+function load(){try{return JSON.parse(localStorage.getItem(KEY))||[]}catch(e){return []}}
+function store(l){try{localStorage.setItem(KEY,JSON.stringify(l))}catch(e){status('Couldn\'t save on this device.')}}
+function summary(c){if(!c)return'';return[c.label+` (${c.county||''} County, parcel ${c.parno})`,c.acres&&`Acres: ${c.acres}`,c.septic&&`Septic soils: ${c.septic}`,c.slope&&`Slope: ${c.slope}`,c.flood&&`Flood: ${c.flood}`,c.water&&`Streams/wetlands: ${c.water}`,c.internet&&`Internet: ${c.internet}`,c.fire&&`Fire station: ${c.fire}`,c.drives&&`Drive: ${c.drives}`,c.price&&`Price: ${c.price}`,c.notes&&`Notes: ${c.notes}`].filter(Boolean).join('\n')}
+function saveCurrent(){if(!current)return;const l=load();const i=l.findIndex(x=>x.parno===current.parno&&x.county===current.county);const keep=i>=0?{price:l[i].price,notes:l[i].notes}:{};const rec={...current,...keep};if(i>=0)l[i]=rec;else l.unshift(rec);store(l);renderSaved();$('#save').textContent='Saved ✓'}
+function renderSaved(){
+  const l=load();const s=$('#saved');
+  if(!l.length){s.innerHTML='<h2>My tracts</h2><p class="skel">Tracts you save show up here with price and notes, so you can compare them.</p>';return}
+  s.innerHTML=`<h2>My tracts</h2>`+l.map((h,i)=>`<div class="item" data-i="${i}"><div class="top"><div><div class="t" data-act="open">${esc(h.label)}</div><div class="meta">${esc([h.acres&&h.acres+' ac',h.county,h.septic&&'Septic: '+h.septic,h.slope&&'Slope '+h.slope,h.flood,h.internet].filter(Boolean).join(' · '))}</div></div><button class="x" data-act="del" aria-label="Remove">×</button></div>
+    <div class="ed"><input data-f="price" placeholder="Price" value="${esc(h.price||'')}" aria-label="Asking price"><textarea data-f="notes" rows="1" placeholder="Notes" aria-label="Notes">${esc(h.notes||'')}</textarea></div></div>`).join('')+
+    `<div style="margin-top:12px"><button class="chip" id="copyall" type="button">Copy whole list</button></div>`;
+  $('#copyall').onclick=()=>navigator.clipboard.writeText(load().map(summary).join('\n\n')).then(()=>$('#copyall').textContent='Copied',()=>$('#copyall').textContent='Copy blocked');
+}
+$('#saved').addEventListener('click',async e=>{const b=e.target.closest('[data-act]');if(!b)return;const i=+b.closest('.item').dataset.i;const l=load();
+  if(b.dataset.act==='del'){l.splice(i,1);store(l);renderSaved()}
+  if(b.dataset.act==='open'){const h=l[i];window.scrollTo({top:0});byPoint(h.lat,h.lon,h.label)}});
+$('#saved').addEventListener('input',e=>{const f=e.target.dataset.f;if(!f)return;const i=+e.target.closest('.item').dataset.i;const l=load();l[i][f]=e.target.value;store(l);if(current&&current.parno===l[i].parno)current[f]=e.target.value});
+renderPlaces();renderSaved();
+}
+</script>
+</body>
+</html>
