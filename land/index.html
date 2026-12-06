@@ -66,7 +66,7 @@ header .sw{color:#ffd2b5;font-size:14px}
 </style>
 <main class="wrap">
   <div class="mapwrap"><div id="map" role="application" aria-label="Map. Tap a parcel to check it."></div>
-    <div class="mapbar"><button type="button" id="bImg" aria-pressed="true">Aerial</button><button type="button" id="bTopo" aria-pressed="false">Topo</button></div></div>
+    <div class="mapbar"><button type="button" id="bImg" aria-pressed="true">Aerial</button><button type="button" id="bTopo" aria-pressed="false">Topo</button><button type="button" id="bSlope" aria-pressed="false">Slope</button></div></div>
   <div class="legend"><span><i style="background:#ff6a13"></i>Parcel</span><span><i style="background:#2b8cff"></i>Stream</span><span><i style="background:#29c4a9"></i>Wetland</span><span><i style="background:#c2185b"></i>FEMA high-risk flood</span></div>
   <p class="status" id="status" role="status">Tap anywhere on the map to pull up that parcel.</p>
 
@@ -133,6 +133,7 @@ const NFHL='https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer'
 const NWI='https://fwspublicservices.wim.usgs.gov/wetlandsmapservice/rest/services/Wetlands/MapServer/0';
 const NHD='https://hydro.nationalmap.gov/arcgis/rest/services/nhd/MapServer/6';
 const BDC='https://services8.arcgis.com/peDZJliSvYims39Q/arcgis/rest/services/FCC_Broadband_Data_Collection_December_2024_View/FeatureServer';
+const DEM='https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer';
 const SDA='https://SDMDataAccess.sc.egov.usda.gov/Tabular/post.rest';
 const FORM={'Content-Type':'application/x-www-form-urlencoded'};
 const qs=o=>new URLSearchParams(o).toString();
@@ -160,6 +161,11 @@ const topo=L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USG
 const over=L.layerGroup().addTo(map);
 function base(which){const t=which==='topo';if(t){map.removeLayer(img);map.removeLayer(labels);topo.addTo(map)}else{map.removeLayer(topo);img.addTo(map);labels.addTo(map)}$('#bImg').setAttribute('aria-pressed',!t);$('#bTopo').setAttribute('aria-pressed',t)}
 $('#bImg').onclick=()=>base('img');$('#bTopo').onclick=()=>base('topo');
+let slopeLayer=null,slopeOn=false,lastBox=null;
+function drawSlope(){if(slopeLayer){map.removeLayer(slopeLayer);slopeLayer=null}if(!slopeOn||!lastBox)return;const[a,b,c,d]=lastBox;const px=(c-a)*.25,py=(d-b)*.25;const B=[a-px,b-py,c+px,d+py];
+  const url=DEM+'/exportImage?'+qs({f:'image',bbox:B.join(','),bboxSR:'4326',imageSR:'3857',size:'800,800',format:'png',transparent:'true',renderingRule:JSON.stringify({rasterFunction:'Slope Map'})});
+  slopeLayer=L.imageOverlay(url,[[B[1],B[0]],[B[3],B[2]]],{opacity:.55}).addTo(map);if(over)over.eachLayer(l=>l.bringToFront&&l.bringToFront())}
+$('#bSlope').onclick=()=>{slopeOn=!slopeOn;$('#bSlope').setAttribute('aria-pressed',slopeOn);if(slopeOn&&!lastBox)status('Pick a parcel first, then tap Slope.');drawSlope()};
 const ll=r=>r.map(p=>[p[1],p[0]]);
 map.on('click',e=>byPoint(e.latlng.lat,e.latlng.lng,'Map tap'));
 
@@ -253,7 +259,7 @@ async function run(f,label){
   status('');$('#matches').innerHTML='';
   over.clearLayers();
   const poly=L.polygon(rings.map(ll),{color:'#ff6a13',weight:3,fillOpacity:.08}).addTo(over);
-  map.fitBounds(poly.getBounds(),{padding:[20,20],maxZoom:18});
+  map.fitBounds(poly.getBounds(),{padding:[20,20],maxZoom:18});lastBox=bbox(rings);drawSlope();
   shell(a,label);parcelCard(a);links(a,cx,cy);
   const live=()=>my===seq;
   await Promise.allSettled([soils(rings,live),terrain(rings,live),water(rings,live),internet(cx,cy,live),drive(cx,cy,live),nearby(cx,cy,live)]);
@@ -302,28 +308,31 @@ LEFT JOIN muaggatt h ON h.mukey=a.mukey ORDER BY a.share DESC`;
 /* ---------- terrain ---------- */
 async function terrain(rings,live){
   const box=$('#terr');const[a,b,c,d]=bbox(rings);
-  const n=7,pts=[];
-  for(let i=0;i<n;i++)for(let j=0;j<n;j++){const x=a+(c-a)*(i+.5)/n,y=b+(d-b)*(j+.5)/n;if(inside(x,y,rings))pts.push({i,j,x,y})}
-  if(pts.length<4){const[x,y]=centroid(rings);pts.push({i:0,j:0,x,y})}
+  const n=7,sites=[];
+  for(let i=0;i<n;i++)for(let j=0;j<n;j++){const x=a+(c-a)*(i+.5)/n,y=b+(d-b)*(j+.5)/n;if(inside(x,y,rings))sites.push([x,y])}
+  if(sites.length<3){sites.push(centroid(rings))}
+  const lat0=(b+d)/2,dLon=10/(111320*Math.cos(lat0*Math.PI/180)),dLat=10/110540;
+  const pts=[];sites.forEach(([x,y])=>pts.push([x,y],[x+dLon,y],[x,y+dLat]));
   try{
-    const q=[...pts];const work=async()=>{while(q.length){const p=q.shift();try{const e=await getJSON('https://epqs.nationalmap.gov/v1/json?'+qs({x:p.x,y:p.y,wkid:4326,units:'Feet',includeDate:'false'}),{},20000);const v=parseFloat(e.value);if(isFinite(v)&&v>-1000)p.z=v}catch(err){}}};
-    await Promise.all(Array.from({length:6},work));
+    const j=await retry(()=>getJSON(DEM+'/getSamples',{method:'POST',headers:FORM,body:qs({f:'json',geometry:JSON.stringify({points:pts,spatialReference:{wkid:4326}}),geometryType:'esriGeometryMultipoint',returnFirstValueOnly:'true'})},45000));
     if(!live())return;
-    const ok=pts.filter(p=>p.z!=null);if(ok.length<2)throw new Error('elevation service didn\'t answer');
-    const zs=ok.map(p=>p.z),lo=Math.min(...zs),hi=Math.max(...zs);
-    const key=new Map(ok.map(p=>[p.i+','+p.j,p]));const sl=[];
-    for(const p of ok)for(const[di,dj]of[[1,0],[0,1]]){const q2=key.get((p.i+di)+','+(p.j+dj));if(!q2)continue;const dist=miles(p.y,p.x,q2.y,q2.x)*5280;if(dist>5)sl.push(Math.abs(q2.z-p.z)/dist*100)}
-    sl.sort((x,y)=>x-y);const med=sl.length?sl[Math.floor(sl.length/2)]:0,flat=sl.length?Math.round(100*sl.filter(s=>s<15).length/sl.length):0,steep=sl.length?Math.round(100*sl.filter(s=>s>=25).length/sl.length):0;
-    current.flags.slope=med<12?'good':med<25?'ok':'bad';current.slope=Math.round(med)+'% typical';
-    snap('sSlope',current.flags.slope,med<12?'Gentle':med<25?'Moderate':'Steep',`~${Math.round(med)}% typical slope`);
+    const v=new Array(pts.length);for(const s of j.samples||[])v[s.locationId]=parseFloat(s.value);
+    const zs=[],sl=[];
+    for(let k=0;k<sites.length;k++){const z=v[3*k],ze=v[3*k+1],zn=v[3*k+2];if(!isFinite(z))continue;zs.push(z*3.28084);if(isFinite(ze)&&isFinite(zn))sl.push(Math.hypot((ze-z)/10,(zn-z)/10)*100)}
+    if(zs.length<2||!sl.length)throw new Error('no elevation returned');
+    const lo=Math.min(...zs),hi=Math.max(...zs);sl.sort((x,y)=>x-y);
+    const med=sl[Math.floor(sl.length/2)],pct=f=>Math.round(100*sl.filter(f).length/sl.length);
+    const flat=pct(s=>s<15),steep=pct(s=>s>=25);
+    current.flags.slope=flat>=40&&med<20?'good':flat>=15?'ok':'bad';current.slope=Math.round(med)+'% typical, '+flat+'% under 15%';
+    snap('sSlope',current.flags.slope,current.flags.slope==='good'?'Buildable':current.flags.slope==='ok'?'Some flat':'Steep',`${flat}% of tract under 15% slope`);
     box.className='';
     box.innerHTML=`<div class="row"><span class="l">Elevation range</span><span class="r">${Math.round(lo).toLocaleString()}–${Math.round(hi).toLocaleString()} ft</span></div>
       <div class="row"><span class="l">Relief across tract</span><span class="r">${Math.round(hi-lo)} ft</span></div>
       <div class="row"><span class="l">Typical slope</span><span class="r">${Math.round(med)}%</span></div>
       <div class="row"><span class="l">Share under 15% (easier to build)</span><span class="r">${flat}%</span></div>
       <div class="row"><span class="l">Share 25% or steeper</span><span class="r">${steep}%</span></div>
-      <p class="note">Estimated from ${ok.length} USGS elevation samples on a grid across the tract. Switch the map to Topo to see the contours. The slope in a soil's name (below) comes from a coarser map, so trust these lidar samples and your own walk over it. Driveways over about 12–15% get hard for trucks and fire apparatus; house sites over 25% usually mean extra engineering cost.</p>`;
-  }catch(e){if(!live())return;snap('sSlope','','Unknown','');box.innerHTML=`<p class="err">Terrain lookup failed: ${esc(e.message)}</p>`}
+      <p class="note">Measured from USGS lidar at ${sl.length} spots across the tract. Tap <b>Slope</b> on the map to shade steep ground, or <b>Topo</b> for contours. The slope in a soil's name (above) comes from a coarser map. Driveways over about 12–15% get hard for trucks and fire apparatus; house sites over 25% usually mean extra engineering cost.</p>`;
+  }catch(e){if(!live())return;snap('sSlope','','Unknown','');box.innerHTML=`<p class="err">Terrain lookup failed (${esc(e.message)}). USGS's elevation server can be slow; try again.</p>`}
 }
 
 /* ---------- water ---------- */
