@@ -170,8 +170,18 @@ async function parcelAt(lat,lon){
 }
 async function byPoint(lat,lon,label){
   status('Finding the parcel here…');$('#matches').innerHTML='';
-  try{const f=await parcelAt(lat,lon);if(!f){status('No NC parcel at that spot. Parcel data covers North Carolina only.');return}run(f,label)}
-  catch(e){status('Parcel lookup failed: '+e.message)}
+  try{
+    const f=await parcelAt(lat,lon);if(f){run(f,label);return}
+    const j=await getJSON(NCP+'/query?'+qs({f:'json',geometry:`${lon},${lat}`,geometryType:'esriGeometryPoint',inSR:'4326',outSR:'4326',distance:'60',units:'esriSRUnit_Meter',spatialRel:'esriSpatialRelIntersects',outFields:'*',returnGeometry:'true',geometryPrecision:6,resultRecordCount:8}));
+    const fs=j.features||[];
+    if(!fs.length){status('No NC parcel at that spot. Parcel data covers North Carolina only.');return}
+    if(fs.length===1){run(fs[0],label);return}
+    status('That point landed on a road or line. Which parcel did you mean?');
+    over.clearLayers();fs.forEach((x,i)=>L.polygon(x.geometry.rings.map(ll),{color:'#ff6a13',weight:2,fillOpacity:.05}).addTo(over).bindTooltip(String(i+1),{permanent:true,direction:'center'}));
+    map.setView([lat,lon],16);
+    $('#matches').innerHTML=fs.map((x,i)=>`<button type="button" data-i="${i}">${i+1}. ${esc((x.attributes.siteadd||'').trim()||'No site address')} · ${esc((+x.attributes.gisacres||0).toFixed(2))} ac · ${esc(x.attributes.ownname||'')}</button>`).join('');
+    $('#matches').onclick=ev=>{const b=ev.target.closest('button');if(b){$('#matches').innerHTML='';run(fs[+b.dataset.i],label)}};
+  }catch(e){status('Parcel lookup failed: '+e.message)}
 }
 async function geocode(text){
   const j=await getJSON(GEO+'/findAddressCandidates?'+qs({f:'json',singleLine:text,maxLocations:5,countryCode:'USA'}));
