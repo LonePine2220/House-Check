@@ -289,7 +289,8 @@ LEFT JOIN cointerp s ON s.cokey=c.cokey AND s.mrulename='ENG - Septic Tank Absor
 LEFT JOIN cointerp d ON d.cokey=c.cokey AND d.mrulename='ENG - Dwellings W/O Basements' AND d.ruledepth=0
 LEFT JOIN muaggatt h ON h.mukey=a.mukey ORDER BY a.share DESC`;
   try{
-    const j=await retry(()=>getJSON(SDA,{method:'POST',headers:FORM,body:'query='+encodeURIComponent(q)+'&format=JSON%2BCOLUMNNAME'},45000));
+    const call=ms=>getJSON(SDA,{method:'POST',headers:FORM,body:'query='+encodeURIComponent(q)+'&format=JSON%2BCOLUMNNAME'},ms);
+    let j;try{j=await call(15000)}catch(e1){if(!live())return;box.textContent='USDA is slow, trying again…';j=await call(40000)}
     if(!live())return;
     const t=j.Table||[];const rows=t.slice(1).map(r=>Object.fromEntries(t[0].map((k,i)=>[k,r[i]]))).filter(r=>+r.share>=0.5);
     if(!rows.length)throw new Error('no soil data returned');
@@ -302,7 +303,7 @@ LEFT JOIN muaggatt h ON h.mukey=a.mukey ORDER BY a.share DESC`;
     box.className='';
     box.innerHTML=`<table class="stack"><thead><tr><th>Soil</th><th>Share</th><th>Septic</th><th>House site</th></tr></thead><tbody>${rows.map(r=>`<tr><td><b>${esc(r.muname)}</b><br><span style="color:var(--mute)">${esc(r.drclassdcd||'')}</span></td><td class="n">${Math.round(+r.share)}%</td><td><span class="pill ${pc(r.septic)}">${esc(r.septic||'Not rated')}</span></td><td><span class="pill ${pc(r.dwell)}">${esc(r.dwell||'Not rated')}</span></td></tr>`).join('')}</tbody></table>
     <p class="note">USDA ratings for a conventional septic field and a house without a basement. They're conservative: in the NC foothills most land rates "very limited" because of slope or clay, and many of those sites still get a permit, sometimes for an alternative system. The county health department's soil evaluation is what decides.</p>`;
-  }catch(e){if(!live())return;snap('sSep','','Unknown','USDA didn\'t answer');box.innerHTML=`<p class="err">Soil lookup failed (${esc(e.message)}). USDA's soil server is sometimes slow; check again, or use Web Soil Survey below.</p>`}
+  }catch(e){if(!live())return;snap('sSep','','Unknown','USDA didn\'t answer');box.innerHTML=`<p class="err">Soil lookup failed (${esc(e.message)}). USDA's soil server is sometimes slow.</p><button class="chip" type="button" id="soilRetry">Try soils again</button>`;$('#soilRetry').onclick=()=>{box.textContent='Asking USDA for the soil map…';snap('sSep','','Checking…','');soils(rings,live)}}
 }
 
 /* ---------- terrain ---------- */
