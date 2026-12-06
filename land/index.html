@@ -224,7 +224,7 @@ function shell(a,label){
     <div id="sFlood"><span>Flood</span><b>Checking…</b></div><div id="sWet"><span>Streams &amp; wetlands</span><b>Checking…</b></div>
     <div id="sNet"><span>Internet</span><b>Checking…</b></div></div>
   <section class="card"><h2>Parcel</h2><div id="par"></div></section>
-  <section class="card"><h2>Soils &amp; septic</h2><div id="soil" class="skel">Asking USDA for the soil map… (can take 10–20 seconds)</div></section>
+  <section class="card"><h2>Soils &amp; septic</h2><div id="soil" class="skel">Asking USDA for the soil map… </div></section>
   <section class="card"><h2>Terrain</h2><div id="terr" class="skel">Sampling elevations across the tract…</div></section>
   <section class="card"><h2>Water: flood, streams, wetlands</h2><div id="water" class="skel">Loading…</div></section>
   <section class="card"><h2>Internet</h2><div id="net" class="skel">Loading…</div></section>
@@ -266,11 +266,11 @@ async function soils(rings,live){
   const wkt='POLYGON('+rings.map(r=>'('+r.map(p=>p[0].toFixed(6)+' '+p[1].toFixed(6)).join(',')+')').join(',')+')';
   const G=`geometry::STGeomFromText('${wkt}',4326).MakeValid()`;
   const q=`SELECT a.mukey, mu.muname, a.share, c.compname, c.slope_l, c.slope_h, s.interphrc AS septic, d.interphrc AS dwell, h.drclassdcd
-FROM (SELECT p.mukey, SUM(p.mupolygongeo.STIntersection(${G}).STArea()) / ${G}.STArea() * 100 AS share FROM mupolygon p WHERE p.mupolygongeo.STIntersects(${G})=1 GROUP BY p.mukey) a
+FROM (SELECT p.mukey, SUM(p.mupolygongeo.STIntersection(${G}).STArea()) / ${G}.STArea() * 100 AS share FROM mupolygon p WHERE p.mukey IN (SELECT * FROM SDA_Get_Mukey_from_intersection_with_WktWgs84('${wkt}')) AND p.mupolygongeo.STIntersects(${G})=1 GROUP BY p.mukey) a
 INNER JOIN mapunit mu ON mu.mukey=a.mukey
 OUTER APPLY (SELECT TOP 1 cokey, compname, slope_l, slope_h FROM component WHERE mukey=a.mukey ORDER BY comppct_r DESC) c
 LEFT JOIN cointerp s ON s.cokey=c.cokey AND s.mrulename='ENG - Septic Tank Absorption Fields' AND s.ruledepth=0
-LEFT JOIN cointerp d ON d.cokey=c.cokey AND d.mrulename LIKE 'ENG - Dwellings W%O Basements' AND d.ruledepth=0
+LEFT JOIN cointerp d ON d.cokey=c.cokey AND d.mrulename='ENG - Dwellings W/O Basements' AND d.ruledepth=0
 LEFT JOIN muaggatt h ON h.mukey=a.mukey ORDER BY a.share DESC`;
   try{
     const j=await retry(()=>getJSON(SDA,{method:'POST',headers:FORM,body:'query='+encodeURIComponent(q)+'&format=JSON%2BCOLUMNNAME'},45000));
@@ -312,7 +312,7 @@ async function terrain(rings,live){
       <div class="row"><span class="l">Typical slope</span><span class="r">${Math.round(med)}%</span></div>
       <div class="row"><span class="l">Share under 15% (easier to build)</span><span class="r">${flat}%</span></div>
       <div class="row"><span class="l">Share 25% or steeper</span><span class="r">${steep}%</span></div>
-      <p class="note">Estimated from ${ok.length} USGS elevation samples on a grid across the tract. Switch the map to Topo to see the contours. Driveways over about 12–15% get hard for trucks and fire apparatus; house sites over 25% usually mean extra engineering cost.</p>`;
+      <p class="note">Estimated from ${ok.length} USGS elevation samples on a grid across the tract. Switch the map to Topo to see the contours. The slope in a soil's name (below) comes from a coarser map, so trust these lidar samples and your own walk over it. Driveways over about 12–15% get hard for trucks and fire apparatus; house sites over 25% usually mean extra engineering cost.</p>`;
   }catch(e){if(!live())return;snap('sSlope','','Unknown','');box.innerHTML=`<p class="err">Terrain lookup failed: ${esc(e.message)}</p>`}
 }
 
